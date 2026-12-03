@@ -225,7 +225,9 @@ model EMBARGO {
   /// N° de expediente judicial (SAC), el dato que identifica el oficio.
   EXPEDIENTE                     String?                        @db.NVarChar(100)
   /// Correlativo interno de retenciones; se muestra como 000.000/000.
-  NRO_EXPEDIENTE_RETENCIONES     Int                            @unique @default(autoincrement())
+  /// En la base es opcional: los embargos históricos migrados no lo tienen
+  /// (el índice único real es filtrado: uq_retenciones_nro_notnull).
+  NRO_EXPEDIENTE_RETENCIONES     Int?
   FECHA_EXPEDIENTE               DateTime?                      @db.Date
   CUENTA                         String?                        @db.NVarChar(100)
   SUCURSAL                       String?                        @db.NVarChar(50)

@@ -15,6 +15,29 @@ const ordenApellidoNombre = [
   { NOMBRE_AGENTE: 'asc' as const },
 ]
 
+/**
+ * Hidrata los agentes respetando el orden de los ids recibidos.
+ * Se usa cuando la búsqueda resuelve primero los ids con SQL crudo (más rápido
+ * y predecible que un filtro de relación dentro de un OR de Prisma).
+ */
+async function hidratarEmpleados(ids: { id: number }[]): Promise<Empleado[]> {
+  if (ids.length === 0) return []
+
+  const filas = await prisma.dATOS_PERSONALES_AGENTE_JUBILA.findMany({
+    where: {
+      BIT_BORRADO: false,
+      ID_DATOS_PERSONALES_AGENTE_JUBILA: { in: ids.map((fila) => fila.id) },
+    },
+    include: includeRegimen,
+  })
+
+  const porId = new Map(filas.map((fila) => [fila.ID_DATOS_PERSONALES_AGENTE_JUBILA, fila]))
+  return ids
+    .map((fila) => porId.get(fila.id))
+    .filter((fila): fila is NonNullable<typeof fila> => Boolean(fila))
+    .map(mapEmpleado)
+}
+
 export async function buscarEmpleados(query: string): Promise<Empleado[]> {
   await requireAuthenticatedSession()
 
@@ -56,18 +79,37 @@ export async function buscarEmpleados(query: string): Promise<Empleado[]> {
     }
 
     if (esBusquedaNumerica) {
-      const condiciones: Prisma.DATOS_PERSONALES_AGENTE_JUBILAWhereInput[] = [
-        { DNI_AGENTE: { contains: digits } },
-        { EMBARGO: { some: { BIT_BORRADO: false, EXPEDIENTE: { contains: digits } } } },
-      ]
-      if (q !== digits) {
-        condiciones.push({ EMBARGO: { some: { BIT_BORRADO: false, EXPEDIENTE: { contains: q } } } })
-      }
+      // No usar `EMBARGO: { some: ... }` dentro de un OR de Prisma ni subconsultas
+      // correlacionadas: en SQL Server el optimizador elige un plan con scans
+      // anidados y la búsqueda numérica queda colgada durante minutos. Se buscan
+      // los ids en cada tabla por separado y luego se hidratan los agentes.
+      const patrones = q === digits ? [digits] : [digits, q]
+      const likesExpediente = patrones.map(
+        (patron) => Prisma.sql`[EXPEDIENTE] LIKE ${`%${patron}%`}`,
+      )
+
+      const [porDni, porExpediente] = await Promise.all([
+        prisma.$queryRaw<{ id: number }[]>`
+          SELECT TOP 50 [ID_DATOS_PERSONALES_AGENTE_JUBILA] AS id
+          FROM [dbo].[COMUN_DATOS_PERSONALES_AGENTE_JUBILA]
+          WHERE [BIT_BORRADO] = 0
+            AND [DNI_AGENTE] LIKE ${`%${digits}%`}
+        `,
+        prisma.$queryRaw<{ id: number }[]>`
+          SELECT DISTINCT TOP 50 [ID_AGENTE] AS id
+          FROM [dbo].[RETENCIONES_EMBARGO]
+          WHERE [BIT_BORRADO] = 0
+            AND (${Prisma.join(likesExpediente, ' OR ')})
+        `,
+      ])
+
+      const ids = Array.from(new Set([...porDni, ...porExpediente].map((fila) => fila.id)))
+      if (ids.length === 0) return []
 
       const filas = await prisma.dATOS_PERSONALES_AGENTE_JUBILA.findMany({
         where: {
           BIT_BORRADO: false,
-          OR: condiciones,
+          ID_DATOS_PERSONALES_AGENTE_JUBILA: { in: ids },
         },
         include: includeRegimen,
         orderBy: ordenApellidoNombre,
@@ -85,21 +127,7 @@ export async function buscarEmpleados(query: string): Promise<Empleado[]> {
       ORDER BY [APELLIDO_AGENTE] ASC, [NOMBRE_AGENTE] ASC
     `
 
-    if (ids.length === 0) return []
-
-    const filas = await prisma.dATOS_PERSONALES_AGENTE_JUBILA.findMany({
-      where: {
-        BIT_BORRADO: false,
-        ID_DATOS_PERSONALES_AGENTE_JUBILA: { in: ids.map((fila) => fila.id) },
-      },
-      include: includeRegimen,
-    })
-
-    const porId = new Map(filas.map((fila) => [fila.ID_DATOS_PERSONALES_AGENTE_JUBILA, fila]))
-    return ids
-      .map((fila) => porId.get(fila.id))
-      .filter((fila): fila is NonNullable<typeof fila> => Boolean(fila))
-      .map(mapEmpleado)
+    return hidratarEmpleados(ids)
   } catch (error) {
     logServerError('[buscarEmpleados] Error:', error)
     throw new Error('Error al buscar empleados en la base de datos.')
