@@ -8,6 +8,8 @@ import {
   CalendarClock,
   CalendarPlus,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   FilePlus2,
   Hash,
   History,
@@ -78,6 +80,9 @@ interface FichaAgenteProps {
 
 type Modo = 'ver' | 'nuevo' | 'editar'
 
+/** Embargos visibles por hoja en la grilla de la ficha. */
+const EMBARGOS_POR_PAGINA = 5
+
 interface OficioImportado {
   datos: DatosOficio
   archivo: ArchivoOficio
@@ -91,11 +96,33 @@ interface RetencionFormInput {
   observaciones: string
 }
 
-function DetailItem({ label, value, className }: { label: string; value: React.ReactNode; className?: string }) {
+function DetailItem({
+  label,
+  value,
+  className,
+  emphasized,
+}: {
+  label: string
+  value: React.ReactNode
+  className?: string
+  emphasized?: boolean
+}) {
   return (
     <div className={className}>
-      <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">{label}</p>
-      <p className="mt-0.5 break-words text-xs font-medium text-slate-700">{value || '—'}</p>
+      <p
+        className={`uppercase tracking-wider ${
+          emphasized ? 'text-[11px] font-bold text-black' : 'text-[10px] font-semibold text-slate-400'
+        }`}
+      >
+        {label}
+      </p>
+      <p
+        className={`mt-0.5 break-words text-slate-700 ${
+          emphasized ? 'text-sm font-semibold' : 'text-xs font-medium'
+        }`}
+      >
+        {value || '—'}
+      </p>
     </div>
   )
 }
@@ -374,6 +401,7 @@ export default function FichaAgente({ initialAgenteId, initialEmbargoId, onIniti
   const [agente, setAgente] = useState<Empleado | null>(null)
   const [embargos, setEmbargos] = useState<Embargo[]>([])
   const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [paginaEmbargos, setPaginaEmbargos] = useState(1)
   const [retenciones, setRetenciones] = useState<RetencionEmbargo[]>([])
   const [loadingRetenciones, setLoadingRetenciones] = useState(false)
 
@@ -401,6 +429,7 @@ export default function FichaAgente({ initialAgenteId, initialEmbargoId, onIniti
   const [confirmRetencion, setConfirmRetencion] = useState<RetencionFormInput | null>(null)
   const [successDialog, setSuccessDialog] = useState<{ title: string; message: string } | null>(null)
   const agenteRef = useRef<HTMLDivElement | null>(null)
+  const detalleRef = useRef<HTMLDivElement | null>(null)
   const skipRetencionesFetchRef = useRef<number | null>(null)
 
   // Importación de oficios judiciales en PDF.
@@ -414,6 +443,18 @@ export default function FichaAgente({ initialAgenteId, initialEmbargoId, onIniti
     [embargos, selectedId],
   )
   const resumen = useMemo(() => resumenEstados(embargos), [embargos])
+
+  const totalPaginasEmbargos = Math.max(1, Math.ceil(embargos.length / EMBARGOS_POR_PAGINA))
+  const paginaEmbargosActual = Math.min(paginaEmbargos, totalPaginasEmbargos)
+  const embargosPagina = embargos.slice(
+    (paginaEmbargosActual - 1) * EMBARGOS_POR_PAGINA,
+    paginaEmbargosActual * EMBARGOS_POR_PAGINA,
+  )
+  const primerEmbargoPagina = (paginaEmbargosActual - 1) * EMBARGOS_POR_PAGINA + 1
+  const ultimoEmbargoPagina = Math.min(
+    paginaEmbargosActual * EMBARGOS_POR_PAGINA,
+    embargos.length,
+  )
 
   const recargarEmbargos = async (idAgente: number, preferId?: number, textoBusqueda?: string) => {
     const lista = await listarEmbargosDeAgente(idAgente)
@@ -446,6 +487,12 @@ export default function FichaAgente({ initialAgenteId, initialEmbargoId, onIniti
     }, 120)
   }
 
+  const desplazarADetalle = () => {
+    window.setTimeout(() => {
+      detalleRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }, 120)
+  }
+
   const aplicarFicha = (
     data: FichaAgenteData,
     opciones?: { embargoId?: number; textoBusqueda?: string },
@@ -456,6 +503,7 @@ export default function FichaAgente({ initialAgenteId, initialEmbargoId, onIniti
     setQuery('')
     setModo('ver')
     setSelectedId(null)
+    setPaginaEmbargos(1)
     setEmbargos([])
     setRetenciones([])
     setError(null)
@@ -552,6 +600,15 @@ export default function FichaAgente({ initialAgenteId, initialEmbargoId, onIniti
       active = false
     }
   }, [selectedId, refreshKey])
+
+  // Si el embargo seleccionado quedó en otra hoja (por ejemplo al abrirlo desde
+  // una consulta o al crearlo), la grilla salta a la hoja que lo contiene.
+  useEffect(() => {
+    if (selectedId == null) return
+    const indice = embargos.findIndex((item) => item.id === selectedId)
+    if (indice < 0) return
+    setPaginaEmbargos(Math.floor(indice / EMBARGOS_POR_PAGINA) + 1)
+  }, [selectedId, embargos])
 
   const handleSearch = async (textoOverride?: string, oficioOverride?: OficioImportado | null) => {
     const texto = (textoOverride ?? query).trim()
@@ -1021,7 +1078,7 @@ export default function FichaAgente({ initialAgenteId, initialEmbargoId, onIniti
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {embargos.map((embargo) => {
+                    {embargosPagina.map((embargo) => {
                       const activo = embargo.id === selectedId
                       return (
                         <tr
@@ -1030,6 +1087,7 @@ export default function FichaAgente({ initialAgenteId, initialEmbargoId, onIniti
                             setSelectedId(embargo.id)
                             setModo('ver')
                             setShowRetencionForm(false)
+                            desplazarADetalle()
                           }}
                           className={`cursor-pointer transition ${activo ? 'bg-blue-50/80' : 'hover:bg-slate-50'}`}
                         >
@@ -1052,11 +1110,44 @@ export default function FichaAgente({ initialAgenteId, initialEmbargoId, onIniti
                 </table>
               </div>
             )}
+
+            {totalPaginasEmbargos > 1 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-4 py-2">
+                <span className="text-[11px] text-slate-500">
+                  Mostrando {primerEmbargoPagina}–{ultimoEmbargoPagina} de {embargos.length} embargos
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setPaginaEmbargos((pagina) => Math.max(1, pagina - 1))}
+                    disabled={paginaEmbargosActual === 1}
+                    aria-label="Hoja anterior"
+                    className="flex h-7 w-7 items-center justify-center rounded-md border border-slate-300 bg-white text-slate-600 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </button>
+                  <span className="min-w-[72px] text-center text-[11px] font-semibold text-slate-600">
+                    Hoja {paginaEmbargosActual} de {totalPaginasEmbargos}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPaginaEmbargos((pagina) => Math.min(totalPaginasEmbargos, pagina + 1))
+                    }
+                    disabled={paginaEmbargosActual === totalPaginasEmbargos}
+                    aria-label="Hoja siguiente"
+                    className="flex h-7 w-7 items-center justify-center rounded-md border border-slate-300 bg-white text-slate-600 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Detalle del embargo seleccionado */}
           {selected && modo === 'ver' && (
-            <div className="space-y-4">
+            <div ref={detalleRef} className="scroll-mt-4 space-y-4">
               <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3">
                   <div className="min-w-0">
@@ -1120,35 +1211,35 @@ export default function FichaAgente({ initialAgenteId, initialEmbargoId, onIniti
                 </div>
 
                 <div className="grid grid-cols-2 gap-4 px-4 py-4 md:grid-cols-4">
-                  <DetailItem label="Autos" value={selected.autos} className="col-span-2 md:col-span-4" />
-                  <DetailItem label="Expediente Judicial N°" value={<span className="font-mono">{selected.expediente}</span>} />
-                  <DetailItem label="Expediente Retenciones N°" value={<span className="font-mono">{selected.expedienteRetenciones}</span>} />
-                  <DetailItem label="Fecha expediente" value={selected.fechaExpediente} />
-                  <DetailItem label="Cuenta N°" value={<span className="font-mono">{selected.cuenta}</span>} />
-                  <DetailItem label="Sucursal" value={selected.sucursal} />
-                  <DetailItem label="Juzgado" value={selected.juez} />
-                  <DetailItem label="Juez" value={selected.secretaria} />
-                  <DetailItem label="Fecha de alta" value={selected.fechaAlta} />
-                  <DetailItem label="Fecha de baja" value={selected.fechaBaja} />
-                  <DetailItem label="Motivo de baja" value={selected.motivoBaja} className="col-span-2" />
+                  <DetailItem emphasized label="Autos" value={selected.autos} className="col-span-2 md:col-span-4" />
+                  <DetailItem emphasized label="Expediente Judicial N°" value={<span className="font-mono">{selected.expediente}</span>} />
+                  <DetailItem emphasized label="Expediente Retenciones N°" value={<span className="font-mono">{selected.expedienteRetenciones}</span>} />
+                  <DetailItem emphasized label="Fecha expediente" value={selected.fechaExpediente} />
+                  <DetailItem emphasized label="Cuenta N°" value={<span className="font-mono">{selected.cuenta}</span>} />
+                  <DetailItem emphasized label="Sucursal" value={selected.sucursal} />
+                  <DetailItem emphasized label="Juzgado" value={selected.juez} />
+                  <DetailItem emphasized label="Juez" value={selected.secretaria} />
+                  <DetailItem emphasized label="Fecha de alta" value={selected.fechaAlta} />
+                  <DetailItem emphasized label="Fecha de baja" value={selected.fechaBaja} />
+                  <DetailItem emphasized label="Motivo de baja" value={selected.motivoBaja} className="col-span-2" />
 
                   <div className="col-span-2 mt-1 rounded-lg border border-slate-200 bg-slate-50 p-3 md:col-span-4">
                     <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
                       <div>
-                        <p className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Deuda</p>
-                        <Money value={selected.deuda} className="text-sm font-bold text-slate-800" />
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-black">Deuda</p>
+                        <Money value={selected.deuda} className="text-base font-bold text-slate-800" />
                       </div>
                       <div>
-                        <p className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Retención mensual</p>
-                        <Money value={selected.importeMensual} className="text-sm font-bold text-slate-800" />
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-black">Retención mensual</p>
+                        <Money value={selected.importeMensual} className="text-base font-bold text-slate-800" />
                       </div>
                       <div>
-                        <p className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Total retenido</p>
-                        <Money value={selected.totalRetenido} className="text-sm font-bold text-emerald-700" />
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-black">Total retenido</p>
+                        <Money value={selected.totalRetenido} className="text-base font-bold text-emerald-700" />
                       </div>
                       <div>
-                        <p className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Saldo pendiente</p>
-                        <Money value={selected.saldoActual} className={`text-sm font-black ${selected.saldoActual > 0 ? 'text-rose-600' : 'text-emerald-600'}`} />
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-black">Saldo pendiente</p>
+                        <Money value={selected.saldoActual} className={`text-base font-black ${selected.saldoActual > 0 ? 'text-rose-600' : 'text-emerald-600'}`} />
                       </div>
                     </div>
                     <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-200">
