@@ -17,6 +17,7 @@ import {
   recordLoginFailure,
 } from '@/lib/login-rate-limit'
 import { logServerError } from '@/lib/safe-error'
+import { conAuditoria } from '@/lib/auditoria'
 
 /**
  * Hash de descarte para que un usuario inexistente tarde lo mismo que uno
@@ -126,10 +127,10 @@ export async function loginUsuario(
   }
 }
 
-export async function changePassword(
+export const changePassword = conAuditoria(async (
   currentPassword: string,
   newPassword: string,
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: string }> => {
   try {
     const session = await getAuthenticatedSession()
     if (!session) return { ok: false, error: 'Sesión inválida o vencida.' }
@@ -155,7 +156,7 @@ export async function changePassword(
     logServerError(`[changePassword] errorId=${errorId}`, error)
     return { ok: false, error: `No se pudo cambiar la contraseña. Código: ${errorId}.` }
   }
-}
+})
 
 /**
  * Registra el cierre de sesión actualizando FECHA_HORA_FIN en la última sesión activa.

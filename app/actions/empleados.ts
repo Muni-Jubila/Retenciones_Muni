@@ -7,6 +7,7 @@ import { logServerError } from '@/lib/safe-error'
 import { mapEmpleado, type Empleado } from '@/lib/empleados'
 import { getDateValidationError } from '@/lib/format-utils'
 import { parseExpedienteRetenciones } from '@/lib/embargos'
+import { conAuditoria } from '@/lib/auditoria'
 
 const includeRegimen = { REGIMEN_JUBILATORIO: true } as const
 
@@ -192,10 +193,10 @@ function parseDate(value: string): Date | null {
   return new Date(Date.UTC(year, month - 1, day))
 }
 
-export async function actualizarEmpleado(
+export const actualizarEmpleado = conAuditoria(async (
   id: number,
   input: EmpleadoUpdateInput,
-): Promise<ActualizarEmpleadoResult> {
+): Promise<ActualizarEmpleadoResult> => {
   try {
     const session = await requireAuthenticatedSession()
 
@@ -248,4 +249,4 @@ export async function actualizarEmpleado(
     logServerError('[actualizarEmpleado] Error:', error)
     return { ok: false, error: 'No se pudieron guardar los cambios del empleado.' }
   }
-}
+})

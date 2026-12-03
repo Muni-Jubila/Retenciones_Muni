@@ -1,7 +1,8 @@
 import 'server-only'
 import { createHmac, randomBytes, timingSafeEqual } from 'crypto'
-import { cookies } from 'next/headers'
+import { cookies, headers } from 'next/headers'
 import { prisma } from '@/lib/prisma'
+import { completarContextoAuditoria, ipDesdeCabeceras } from '@/lib/auditoria'
 
 const SESSION_COOKIE = 'retenciones_session'
 const SESSION_DURATION_SECONDS = 8 * 60 * 60
@@ -130,6 +131,11 @@ export async function getAuthenticatedSession(touchActivity = true): Promise<Aut
   }
 
   await setSessionCookie(session.ID_SESION)
+
+  completarContextoAuditoria({
+    usuarioId: session.ID_USUARIO,
+    ip: ipDesdeCabeceras(await headers()),
+  })
 
   return {
     sessionId: session.ID_SESION,

@@ -5,6 +5,7 @@ import { closeSessionsForUser, requireAuthenticatedSession } from '@/lib/auth-se
 import bcrypt from 'bcryptjs'
 import { logServerError } from '@/lib/safe-error'
 import { isAdminRole } from '@/lib/roles'
+import { conAuditoria } from '@/lib/auditoria'
 
 export interface RolRetenciones {
   id: number
@@ -78,11 +79,11 @@ export async function listUsuarios(): Promise<UsuarioListado[]> {
   }
 }
 
-export async function crearUsuario(
+export const crearUsuario = conAuditoria(async (
   nombreUsuario: string,
   rolId: number,
   contrasenaInicial: string,
-): Promise<RespuestaAccion> {
+): Promise<RespuestaAccion> => {
   try {
     await requireAdmin()
     const nombre = nombreUsuario.trim()
@@ -114,9 +115,9 @@ export async function crearUsuario(
     logServerError('[crearUsuario] Error:', error)
     return { ok: false, error: 'No se pudo crear el usuario. Verificá el formulario.' }
   }
-}
+})
 
-export async function actualizarRolUsuario(id: number, rolId: number): Promise<RespuestaAccion> {
+export const actualizarRolUsuario = conAuditoria(async (id: number, rolId: number): Promise<RespuestaAccion> => {
   try {
     const admin = await requireAdmin()
     const rolNuevo = Number.isSafeInteger(rolId)
@@ -153,9 +154,9 @@ export async function actualizarRolUsuario(id: number, rolId: number): Promise<R
     logServerError('[actualizarRolUsuario] Error:', error)
     return { ok: false, error: 'No se pudo actualizar el rol.' }
   }
-}
+})
 
-export async function resetearContrasenaUsuario(id: number, contrasenaTemporal: string): Promise<RespuestaAccion> {
+export const resetearContrasenaUsuario = conAuditoria(async (id: number, contrasenaTemporal: string): Promise<RespuestaAccion> => {
   try {
     await requireAdmin()
     const target = await prisma.uSUARIO.findFirst({
@@ -179,9 +180,9 @@ export async function resetearContrasenaUsuario(id: number, contrasenaTemporal: 
     logServerError('[resetearContrasenaUsuario] Error:', error)
     return { ok: false, error: 'No se pudo resetear la contraseña.' }
   }
-}
+})
 
-export async function eliminarUsuario(id: number): Promise<RespuestaAccion> {
+export const eliminarUsuario = conAuditoria(async (id: number): Promise<RespuestaAccion> => {
   try {
     const admin = await requireAdmin()
     const target = await prisma.uSUARIO.findFirst({
@@ -215,4 +216,4 @@ export async function eliminarUsuario(id: number): Promise<RespuestaAccion> {
     logServerError('[eliminarUsuario] Error:', error)
     return { ok: false, error: 'No se pudo quitar el usuario de Retenciones (puede tener registros asociados).' }
   }
-}
+})

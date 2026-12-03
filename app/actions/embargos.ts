@@ -8,6 +8,7 @@ import { composeFullName, dbDateToStr, mapEmpleado, type Empleado } from '@/lib/
 import type { FilaLiquidacionVisma } from '@/lib/liquidacion-visma'
 import { getDateValidationError } from '@/lib/format-utils'
 import { fechaBuenosAires, rangoDiaBuenosAires, rangoPeriodoBuenosAires } from '@/lib/timezone'
+import { conAuditoria, establecerMotivoAuditoria } from '@/lib/auditoria'
 import {
   ESTADOS_EMBARGO,
   formatExpedienteRetenciones,
@@ -439,7 +440,7 @@ export async function obtenerFichaAgente(idAgente: number): Promise<FichaAgenteD
   }
 }
 
-export async function crearEmbargo(input: EmbargoInput): Promise<EmbargoActionResult> {
+export const crearEmbargo = conAuditoria(async (input: EmbargoInput): Promise<EmbargoActionResult> => {
   try {
     const session = await requireAuthenticatedSession()
     const validation = validarEmbargo(input)
@@ -519,9 +520,9 @@ export async function crearEmbargo(input: EmbargoInput): Promise<EmbargoActionRe
     }
     return { ok: false, error: 'No se pudo guardar el embargo.' }
   }
-}
+})
 
-export async function actualizarEmbargo(id: number, input: EmbargoInput): Promise<EmbargoActionResult> {
+export const actualizarEmbargo = conAuditoria(async (id: number, input: EmbargoInput): Promise<EmbargoActionResult> => {
   try {
     const session = await requireAuthenticatedSession()
     if (!Number.isInteger(id) || id <= 0) return { ok: false, error: 'Embargo inválido.' }
@@ -627,15 +628,16 @@ export async function actualizarEmbargo(id: number, input: EmbargoInput): Promis
     logServerError('[actualizarEmbargo] Error:', error)
     return { ok: false, error: 'No se pudieron guardar los cambios del embargo.' }
   }
-}
+})
 
-export async function cambiarEstadoEmbargo(
+export const cambiarEstadoEmbargo = conAuditoria(async (
   id: number,
   estado: string,
   motivo?: string,
-): Promise<EmbargoActionResult> {
+): Promise<EmbargoActionResult> => {
   try {
     const session = await requireAuthenticatedSession()
+    establecerMotivoAuditoria(motivo?.trim() || 'Cambio de estado a cancelado')
     if (!Number.isInteger(id) || id <= 0) return { ok: false, error: 'Embargo inválido.' }
     const nuevoEstado = validarEstado(estado)
     if (nuevoEstado !== 'CANCELADO') {
@@ -673,9 +675,9 @@ export async function cambiarEstadoEmbargo(
     logServerError('[cambiarEstadoEmbargo] Error:', error)
     return { ok: false, error: 'No se pudo cambiar el estado del embargo.' }
   }
-}
+})
 
-export async function eliminarEmbargo(id: number): Promise<{ ok: boolean; error?: string }> {
+export const eliminarEmbargo = conAuditoria(async (id: number): Promise<{ ok: boolean; error?: string }> => {
   try {
     const session = await requireAuthenticatedSession()
     if (!Number.isInteger(id) || id <= 0) return { ok: false, error: 'Embargo inválido.' }
@@ -705,7 +707,7 @@ export async function eliminarEmbargo(id: number): Promise<{ ok: boolean; error?
     logServerError('[eliminarEmbargo] Error:', error)
     return { ok: false, error: 'No se pudo eliminar el embargo.' }
   }
-}
+})
 
 export async function listarRetenciones(idEmbargo: number): Promise<RetencionEmbargo[]> {
   try {
@@ -726,7 +728,7 @@ function validarPeriodo(periodo: string): boolean {
   return /^\d{4}-(0[1-9]|1[0-2])$/.test(periodo.trim())
 }
 
-export async function crearRetencion(input: RetencionInput): Promise<RetencionActionResult> {
+export const crearRetencion = conAuditoria(async (input: RetencionInput): Promise<RetencionActionResult> => {
   try {
     const session = await requireAuthenticatedSession()
     if (!Number.isInteger(input.idEmbargo) || input.idEmbargo <= 0) {
@@ -815,12 +817,12 @@ export async function crearRetencion(input: RetencionInput): Promise<RetencionAc
     logServerError('[crearRetencion] Error:', error)
     return { ok: false, error: 'No se pudo registrar la retención.' }
   }
-}
+})
 
-export async function actualizarRetencion(
+export const actualizarRetencion = conAuditoria(async (
   id: number,
   input: Omit<RetencionInput, 'idEmbargo'>,
-): Promise<RetencionActionResult> {
+): Promise<RetencionActionResult> => {
   try {
     await requireAuthenticatedSession()
     if (!Number.isInteger(id) || id <= 0) return { ok: false, error: 'Retención inválida.' }
@@ -912,9 +914,9 @@ export async function actualizarRetencion(
     logServerError('[actualizarRetencion] Error:', error)
     return { ok: false, error: 'No se pudo actualizar la retención.' }
   }
-}
+})
 
-export async function eliminarRetencion(id: number): Promise<{ ok: boolean; error?: string; saldoActual?: number }> {
+export const eliminarRetencion = conAuditoria(async (id: number): Promise<{ ok: boolean; error?: string; saldoActual?: number }> => {
   try {
     await requireAuthenticatedSession()
     if (!Number.isInteger(id) || id <= 0) return { ok: false, error: 'Retención inválida.' }
@@ -931,7 +933,7 @@ export async function eliminarRetencion(id: number): Promise<{ ok: boolean; erro
     logServerError('[eliminarRetencion] Error:', error)
     return { ok: false, error: 'No se pudo eliminar la retención.' }
   }
-}
+})
 
 function buildConsultaWhere(filtros: ConsultaEmbargosFiltros): Prisma.EMBARGOWhereInput {
   const where: Prisma.EMBARGOWhereInput = { BIT_BORRADO: false }
@@ -1202,7 +1204,7 @@ export interface ActualizacionMasivaResult {
   ajustados: number
 }
 
-export async function actualizarEsperas(): Promise<ActualizacionMasivaResult> {
+export const actualizarEsperas = conAuditoria(async (): Promise<ActualizacionMasivaResult> => {
   try {
     await requireAuthenticatedSession()
     const embargos = await prisma.eMBARGO.findMany({
@@ -1257,7 +1259,7 @@ export async function actualizarEsperas(): Promise<ActualizacionMasivaResult> {
       ajustados: 0,
     }
   }
-}
+})
 
 export interface ImputacionResult {
   ok: boolean
@@ -1268,7 +1270,7 @@ export interface ImputacionResult {
   importeTotal: number
 }
 
-export async function imputarPeriodo(periodo: string): Promise<ImputacionResult> {
+export const imputarPeriodo = conAuditoria(async (periodo: string): Promise<ImputacionResult> => {
   try {
     const session = await requireAuthenticatedSession()
     const per = periodo.trim()
@@ -1330,7 +1332,7 @@ export async function imputarPeriodo(periodo: string): Promise<ImputacionResult>
       importeTotal: 0,
     }
   }
-}
+})
 
 export async function generarResumen(periodo: string): Promise<{ ok: boolean; error?: string; filas: ResumenRetencion[] }> {
   try {
@@ -1512,11 +1514,11 @@ function saldoPrevioEmbargo(
  * activos y marca como No imputación los embargos cancelados que tienen una
  * cuota nueva en la planilla.
  */
-export async function importarRetencionesPlanilla(
+export const importarRetencionesPlanilla = conAuditoria(async (
   periodo: string,
   items: ImportarPlanillaItem[],
   noImputacionIds: number[] = [],
-): Promise<ImportarPlanillaResult> {
+): Promise<ImportarPlanillaResult> => {
   const vacio: ImportarPlanillaResult = {
     ok: false,
     creadas: 0,
@@ -1736,7 +1738,7 @@ export async function importarRetencionesPlanilla(
     logServerError('[importarRetencionesPlanilla] Error:', error)
     return { ...vacio, error: 'No se pudieron importar las retenciones.' }
   }
-}
+})
 
 function resumenToCsv(filas: ResumenRetencion[]): string {
   return toCsv(
@@ -2062,7 +2064,7 @@ export interface RestauracionResult {
   errores: string[]
 }
 
-export async function restaurarBackup(payload: string): Promise<RestauracionResult> {
+export const restaurarBackup = conAuditoria(async (payload: string): Promise<RestauracionResult> => {
   try {
     const session = await requireAuthenticatedSession()
     let parsed: unknown
@@ -2178,7 +2180,7 @@ export async function restaurarBackup(payload: string): Promise<RestauracionResu
     logServerError('[restaurarBackup] Error:', error)
     return { ok: false, error: 'No se pudo restaurar el backup.', creados: 0, omitidos: 0, errores: [] }
   }
-}
+})
 
 export interface Inconsistencia {
   idEmbargo: number
@@ -2246,7 +2248,7 @@ export async function verificarIntegridad(): Promise<{
   }
 }
 
-export async function reindexarSaldos(): Promise<{ ok: boolean; error?: string; procesados: number }> {
+export const reindexarSaldos = conAuditoria(async (): Promise<{ ok: boolean; error?: string; procesados: number }> => {
   try {
     await requireAuthenticatedSession()
     const filas = await prisma.eMBARGO.findMany({
@@ -2261,4 +2263,4 @@ export async function reindexarSaldos(): Promise<{ ok: boolean; error?: string; 
     logServerError('[reindexarSaldos] Error:', error)
     return { ok: false, error: 'No se pudieron reindexar los saldos.', procesados: 0 }
   }
-}
+})
