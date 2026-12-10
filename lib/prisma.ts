@@ -54,16 +54,14 @@ function crearCliente(base: PrismaClient) {
           base.$executeRaw`EXEC sys.sp_set_session_context @key = N'usuario_id', @value = ${contexto.usuarioId}, @read_only = 0`,
           base.$executeRaw`EXEC sys.sp_set_session_context @key = N'sistema', @value = ${contexto.sistema ?? 'RETENCIONES'}, @read_only = 0`,
         ]
-        if (contexto.ip) {
-          sentencias.push(
-            base.$executeRaw`EXEC sys.sp_set_session_context @key = N'ip', @value = ${contexto.ip}, @read_only = 0`,
-          )
-        }
-        if (contexto.motivo) {
-          sentencias.push(
-            base.$executeRaw`EXEC sys.sp_set_session_context @key = N'motivo', @value = ${contexto.motivo}, @read_only = 0`,
-          )
-        }
+        // Se setean siempre (incluso en null) para no heredar valores de una
+        // operación anterior que usó la misma conexión del pool.
+        sentencias.push(
+          base.$executeRaw`EXEC sys.sp_set_session_context @key = N'ip', @value = ${contexto.ip ?? null}, @read_only = 0`,
+        )
+        sentencias.push(
+          base.$executeRaw`EXEC sys.sp_set_session_context @key = N'motivo', @value = ${contexto.motivo ?? null}, @read_only = 0`,
+        )
 
         const resultados = await base.$transaction([...sentencias, escritura])
         return resultados[resultados.length - 1]

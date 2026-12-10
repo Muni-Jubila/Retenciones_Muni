@@ -1159,6 +1159,39 @@ export async function listarActivosSinRetenciones(
 }
 
 /**
+ * Embargos con saldo pendiente cero (o negativo) que no están en BAJA.
+ * Son casos a revisar: lo normal es que una deuda saldada quede en BAJA.
+ */
+export async function listarEmbargosSaldoCeroNoBaja(): Promise<Embargo[]> {
+  try {
+    await requireAuthenticatedSession()
+    const filas = await prisma.eMBARGO.findMany({
+      where: {
+        BIT_BORRADO: false,
+        ESTADO: { not: 'BAJA' },
+        SALDO_ACTUAL: { lte: 0 },
+      },
+      include: includeEmbargo,
+      orderBy: [{ FECHA_ALTA: 'asc' }, { ID_EMBARGO: 'asc' }],
+      take: 300,
+    })
+    // Primero los estados que requieren revisión (ESPERA/ACTIVO), al final los cerrados.
+    const prioridad = new Map(ESTADOS_EMBARGO.map((estado, indice) => [estado.value, indice]))
+    return filas
+      .map(mapEmbargo)
+      .sort((a, b) => {
+        const prioridadA = prioridad.get(a.estado) ?? 99
+        const prioridadB = prioridad.get(b.estado) ?? 99
+        if (prioridadA !== prioridadB) return prioridadA - prioridadB
+        return a.agente.localeCompare(b.agente, 'es') || a.id - b.id
+      })
+  } catch (error) {
+    logServerError('[listarEmbargosSaldoCeroNoBaja] Error:', error)
+    throw new Error('No se pudieron cargar los embargos con saldo cero fuera de baja.')
+  }
+}
+
+/**
  * Cuenta embargos activos y en espera por agente. Se usa en el informe de Altas
  * para indicar cuántos embargos tiene registrados cada persona.
  */

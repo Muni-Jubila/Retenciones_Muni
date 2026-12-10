@@ -116,7 +116,9 @@
   color: #c86690 !important;
 }
 
-.theme-pink [class*="bg-white"] {
+/* Solo el token exacto bg-white: no debe pisar bg-white/10 ni bg-white/15
+   usados sobre la cabecera del agente, porque el texto blanco quedaría invisible. */
+.theme-pink [class~="bg-white"] {
   background-color: #fffafd !important;
 }
 

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import dynamic from 'next/dynamic'
 import {
   Activity,
+  AlertTriangle,
   ArrowUpRight,
   CalendarDays,
   ChevronDown,
@@ -17,6 +18,7 @@ import {
   consultarAltas,
   listarActivosSinRetenciones,
   listarEmbargosNoImputacion,
+  listarEmbargosSaldoCeroNoBaja,
 } from '@/app/actions/embargos'
 import { formatDate, getDateValidationError } from '@/lib/format-utils'
 import { formatMoney, type ConsultaRangoFiltros, type Embargo } from '@/lib/embargos'
@@ -29,7 +31,7 @@ interface ConsultasEmbargosProps {
   onOpenEmbargo: (agenteId: number, embargoId: number) => void
 }
 
-type OpcionId = 'NO_IMPUTACION' | 'ALTAS' | 'ACTIVOS'
+type OpcionId = 'NO_IMPUTACION' | 'ALTAS' | 'ACTIVOS' | 'SALDO_CERO'
 
 interface OpcionConfig {
   id: OpcionId
@@ -56,6 +58,12 @@ const OPCIONES: OpcionConfig[] = [
     title: 'Consultas Activos sin Retenciones',
     description: 'Embargos activos que todavía no tienen ninguna retención.',
     icon: Activity,
+  },
+  {
+    id: 'SALDO_CERO',
+    title: 'Saldo cero fuera de baja',
+    description: 'Embargos con saldo pendiente cero (o negativo) que no están en estado BAJA.',
+    icon: AlertTriangle,
   },
 ]
 
@@ -347,11 +355,13 @@ export default function ConsultasEmbargos({ onOpenEmbargo }: ConsultasEmbargosPr
     NO_IMPUTACION: [],
     ALTAS: [],
     ACTIVOS: [],
+    SALDO_CERO: [],
   })
   const [consultado, setConsultado] = useState<Record<OpcionId, boolean>>({
     NO_IMPUTACION: false,
     ALTAS: false,
     ACTIVOS: false,
+    SALDO_CERO: false,
   })
   const [cargando, setCargando] = useState<OpcionId | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -370,7 +380,9 @@ export default function ConsultasEmbargos({ onOpenEmbargo }: ConsultasEmbargosPr
           ? await listarEmbargosNoImputacion()
           : opcion === 'ALTAS'
             ? await consultarAltas(filtros)
-            : await listarActivosSinRetenciones(filtros)
+            : opcion === 'SALDO_CERO'
+              ? await listarEmbargosSaldoCeroNoBaja()
+              : await listarActivosSinRetenciones(filtros)
 
       setResultados((prev) => ({ ...prev, [opcion]: filas }))
       setConsultado((prev) => ({ ...prev, [opcion]: true }))
@@ -456,7 +468,7 @@ export default function ConsultasEmbargos({ onOpenEmbargo }: ConsultasEmbargosPr
           </p>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
           {OPCIONES.map((opcion) => {
             const Icon = opcion.icon
             const activa = opcionAbierta === opcion.id
@@ -521,7 +533,14 @@ export default function ConsultasEmbargos({ onOpenEmbargo }: ConsultasEmbargosPr
                 fechas o el período para acotar la búsqueda.
               </Banner>
             )}
-            {opcionAbierta !== 'NO_IMPUTACION' && (
+            {opcionAbierta === 'SALDO_CERO' && (
+              <Banner tone="warning">
+                Embargos con saldo pendiente cero o negativo que no están en BAJA. Los CANCELADO pueden
+                ser correctos; revisá especialmente los que siguen en ESPERA o ACTIVO para definir si
+                corresponde darlos de baja o corregir su saldo.
+              </Banner>
+            )}
+            {(opcionAbierta === 'ALTAS' || opcionAbierta === 'ACTIVOS') && (
               <FiltrosRango
                 filtros={opcionAbierta === 'ALTAS' ? filtrosAltas : filtrosActivos}
                 errores={opcionAbierta === 'ALTAS' ? erroresAltas : erroresActivos}
@@ -541,7 +560,7 @@ export default function ConsultasEmbargos({ onOpenEmbargo }: ConsultasEmbargosPr
               filas={filasActuales}
               loading={cargando === opcionAbierta}
               consultado={consultado[opcionAbierta]}
-              mostrarEstado={opcionAbierta === 'NO_IMPUTACION'}
+              mostrarEstado={opcionAbierta === 'NO_IMPUTACION' || opcionAbierta === 'SALDO_CERO'}
               onOpenEmbargo={onOpenEmbargo}
             />
           </div>

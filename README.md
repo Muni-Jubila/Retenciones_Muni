@@ -46,34 +46,45 @@ Nuevo módulo con cuatro pestañas internas, sin saltos de página:
 
 ## Base de datos
 
-El módulo agrega dos tablas:
+El módulo usa estas tablas (SQL Server, base `sistemasCCHH`):
 
-- `EMBARGO`: cabecera del embargo por agente.
-- `RETENCION_EMBARGO`: detalle mensual, único por embargo y período.
+- `RETENCIONES_EMBARGO`: cabecera del embargo por agente. `ESTADO` es una FK a
+  `RETENCIONES_ESTADO_RETENCION.NOMBRE` (`fk_ret_embargo_estado`).
+- `RETENCIONES_RETENCION_EMBARGO`: detalle mensual, único por embargo y período.
+- `RETENCIONES_ESTADO_RETENCION`: catálogo de estados (`ESPERA`, `ACTIVO`,
+  `NO_IMPUTACION`, `BAJA`, `CANCELADO`).
+- `RETENCIONES_HISTORIAL_ESTADO`: historial de transiciones. Cada embargo tiene
+  exactamente **una fila abierta** (`FECHA_HASTA IS NULL`) que coincide con su
+  estado actual, incluso si es `BAJA` o `CANCELADO`. El trigger
+  `trg_ret_hist_estado` la mantiene en cada `INSERT`/`UPDATE` de la cabecera.
+  El índice único filtrado `uq_ret_hist_abierto` garantiza una sola fila abierta
+  por embargo.
 
-La migración está en:
+La migración del historial está en:
 
 ```text
-prisma/migrations/202610220001_embargos_retenciones/migration.sql
+prisma/migrations/202612090001_historial_estados_hibrido/migration.sql
 ```
 
-Aplicarla contra la base configurada en `DATABASE_URL`:
+Es idempotente y se aplica con Prisma contra la base configurada en
+`DATABASE_URL` (SQL Server):
 
 ```bash
-psql "$DATABASE_URL" -f prisma/migrations/202610220001_embargos_retenciones/migration.sql
+npx prisma db execute --file prisma/migrations/202612090001_historial_estados_hibrido/migration.sql --schema prisma/schema.prisma
 ```
 
-o, si se prefiere sincronizar el esquema desde Prisma:
-
-```bash
-npx prisma db push
-```
+El archivo `trigger.sql` contiene el trigger y `backfill.sql` la reconciliación
+del historial por separado, para revisarlos o ejecutarlos en dos pasos.
 
 Luego regenerar el cliente:
 
 ```bash
 npx prisma generate
 ```
+
+> `prisma generate` no puede reemplazar `query-engine-windows.exe` mientras la
+> app esté corriendo con `next start`. Detené el proceso, regenerá el cliente y
+> volvé a iniciar la app.
 
 ## Desarrollo
 

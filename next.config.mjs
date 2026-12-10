@@ -3,6 +3,16 @@ const nextConfig = {
   images: {
     unoptimized: true,
   },
+  // En desarrollo, Next bloquea los recursos /_next/* si el Origin no es local.
+  // El túnel de Cloudflare publica el dev server, así que hay que permitirlo.
+  // En producción esta opción no tiene efecto.
+  allowedDevOrigins: [
+    'localhost',
+    '127.0.0.1',
+    '10.18.3.96',
+    'serves-organization-quote-indicated.trycloudflare.com',
+    '*.trycloudflare.com',
+  ],
   // pdf.js (usado por unpdf) debe ejecutarse en Node: si se empaqueta, falla al
   // resolver sus assets y workers internos. ExcelJS también se usa sólo en el
   // servidor para leer la planilla de liquidación.

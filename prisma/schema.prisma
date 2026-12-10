@@ -185,6 +185,7 @@ model USUARIO {
   ID_ROL_RETENCIONES      Int             @map("ID_ROL")
   ROL_RETENCIONES         ROL_RETENCIONES @relation(fields: [ID_ROL_RETENCIONES], references: [ID_ROL_RETENCIONES], onUpdate: NoAction, map: "FK_RETENCIONES_USUARIO_ROL")
   SESION                  SESION[]
+  HISTORIAL_ESTADO        RETENCIONES_HISTORIAL_ESTADO[]
 
   @@index([ID_ROL_RETENCIONES], map: "IX_USUARIO_ID_ROL_RETENCIONES")
   @@map("RETENCIONES_USUARIO")
@@ -220,7 +221,10 @@ model CARRERA_ADMINISTRATIVA {
 model EMBARGO {
   ID_EMBARGO                     Int                            @id(map: "PK__EMBARGO__ID") @default(autoincrement())
   ID_AGENTE                      Int
-  ESTADO                         String                         @default("ESPERA") @db.NVarChar(20)
+  /// Estado actual del embargo. FK a RETENCIONES_ESTADO_RETENCION.NOMBRE.
+  /// El historial de transiciones vive en RETENCIONES_HISTORIAL_ESTADO.
+  ESTADO                         String                         @default("ESPERA") @db.NVarChar(60)
+  ESTADO_RETENCION               RETENCIONES_ESTADO_RETENCION   @relation(fields: [ESTADO], references: [NOMBRE], onDelete: NoAction, onUpdate: Cascade, map: "fk_ret_embargo_estado")
   AUTOS                          String?                        @db.NVarChar(500)
   /// N° de expediente judicial (SAC), el dato que identifica el oficio.
   EXPEDIENTE                     String?                        @db.NVarChar(100)
@@ -253,6 +257,7 @@ model EMBARGO {
   BIT_BORRADO                    Boolean                        @default(false)
   DATOS_PERSONALES_AGENTE_JUBILA DATOS_PERSONALES_AGENTE_JUBILA @relation(fields: [ID_AGENTE], references: [ID_DATOS_PERSONALES_AGENTE_JUBILA], onDelete: Cascade, onUpdate: NoAction, map: "fk_EMBARGO_AGENTE")
   RETENCION_EMBARGO              RETENCION_EMBARGO[]
+  HISTORIAL_ESTADO               RETENCIONES_HISTORIAL_ESTADO[]
 
   @@index([ID_AGENTE, BIT_BORRADO], map: "idx_embargo_id_agente")
   @@index([EXPEDIENTE], map: "idx_embargo_expediente")
@@ -292,12 +297,18 @@ model RETENCION_EMBARGO {
 // ─────────────────────────────────────────────────────────────────────────────
 model RETENCIONES_ESTADO_RETENCION {
   ID_ESTADO_RETENCION Int     @id @default(autoincrement())
-  NOMBRE              String  @unique @db.NVarChar(30)
-  DESCRIPCION         String? @db.NVarChar(300)
+  /// Clave natural usada por RETENCIONES_EMBARGO.ESTADO (FK fk_ret_embargo_estado).
+  NOMBRE              String  @unique @db.NVarChar(60)
+  DESCRIPCION         String? @db.NVarChar(600)
   ORDEN               Int     @default(0) @db.SmallInt
   ACTIVO              Boolean @default(true)
+  EMBARGO             EMBARGO[]
+  HISTORIAL_ESTADO    RETENCIONES_HISTORIAL_ESTADO[]
 }
 
+/// Historial de transiciones de estado del embargo.
+/// La fila abierta (FECHA_HASTA IS NULL) es el estado actual; un índice único
+/// filtrado (uq_ret_hist_abierto) garantiza una sola fila abierta por embargo.
 model RETENCIONES_HISTORIAL_ESTADO {
   ID_HISTORIAL_ESTADO  BigInt    @id @default(autoincrement())
   ID_EMBARGO           Int
@@ -305,7 +316,10 @@ model RETENCIONES_HISTORIAL_ESTADO {
   FECHA_DESDE          DateTime  @default(now()) @db.DateTime2
   FECHA_HASTA          DateTime? @db.DateTime2
   USUARIO_MODIFICACION Int?
-  MOTIVO               String?   @db.NVarChar(300)
+  MOTIVO               String?   @db.NVarChar(600)
+  EMBARGO              EMBARGO   @relation(fields: [ID_EMBARGO], references: [ID_EMBARGO], onDelete: Cascade, onUpdate: NoAction, map: "fk_ret_hist_embargo")
+  ESTADO_RETENCION     RETENCIONES_ESTADO_RETENCION @relation(fields: [ID_ESTADO_RETENCION], references: [ID_ESTADO_RETENCION], onDelete: NoAction, onUpdate: NoAction, map: "fk_ret_hist_estado")
+  USUARIO              USUARIO?  @relation(fields: [USUARIO_MODIFICACION], references: [ID_USUARIO], onDelete: SetNull, onUpdate: NoAction, map: "fk_ret_hist_usuario")
 
   @@index([ID_EMBARGO, FECHA_DESDE(sort: Desc)])
 }

@@ -389,11 +389,13 @@ const PRIORIDAD_ESTADO_EMBARGO: Record<string, number> = {
   ACTIVO: 0,
   ESPERA: 1,
   NO_IMPUTACION: 2,
-  // Baja y cancelado son estados cerrados: se muestran al final, juntos y en
-  // orden cronológico.
+  // Baja y cancelado son estados cerrados: se muestran al final, juntos y
+  // del más reciente al más antiguo (por fecha de baja).
   BAJA: 3,
   CANCELADO: 3,
 }
+
+const ESTADOS_CERRADOS = new Set(['BAJA', 'CANCELADO'])
 
 function fechaOrdenable(value: string): string {
   const match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(value.trim())
@@ -404,13 +406,24 @@ function fechaOrdenable(value: string): string {
 /**
  * Ordena los embargos de un agente para la ficha:
  * primero el activo, luego los que están en espera según fueron cargados y
- * por último los cerrados (baja/cancelado) en orden cronológico.
+ * por último los cerrados (baja/cancelado), del más reciente al más antiguo
+ * según la fecha de baja (o la fecha de alta si no tuviera fecha de baja).
  */
-export function ordenarEmbargos<T extends Pick<Embargo, 'id' | 'estado' | 'fechaAlta'>>(embargos: T[]): T[] {
+export function ordenarEmbargos<
+  T extends Pick<Embargo, 'id' | 'estado' | 'fechaAlta'> & { fechaBaja?: string },
+>(embargos: T[]): T[] {
   return [...embargos].sort((a, b) => {
     const prioridadA = PRIORIDAD_ESTADO_EMBARGO[a.estado] ?? 9
     const prioridadB = PRIORIDAD_ESTADO_EMBARGO[b.estado] ?? 9
     if (prioridadA !== prioridadB) return prioridadA - prioridadB
+
+    // Los cerrados se ordenan del más actual al más viejo.
+    if (ESTADOS_CERRADOS.has(a.estado) && ESTADOS_CERRADOS.has(b.estado)) {
+      const fechaBajaA = fechaOrdenable((a.fechaBaja ?? '').trim() || a.fechaAlta)
+      const fechaBajaB = fechaOrdenable((b.fechaBaja ?? '').trim() || b.fechaAlta)
+      if (fechaBajaA !== fechaBajaB) return fechaBajaB.localeCompare(fechaBajaA)
+      return b.id - a.id
+    }
 
     const fechaA = fechaOrdenable(a.fechaAlta)
     const fechaB = fechaOrdenable(b.fechaAlta)
