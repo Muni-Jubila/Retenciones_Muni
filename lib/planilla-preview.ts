@@ -6,9 +6,16 @@
  */
 
 import { Readable } from 'node:stream'
+import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { composeFullName } from '@/lib/empleados'
 import { formatMoney, roundMoney } from '@/lib/embargos'
+import {
+  elegirCandidatoRetencion,
+  montoRetenido,
+  saldoEmbargo,
+  type CandidatoRetencion,
+} from '@/lib/embargo-retencion'
 import { parsearPlanillaRetenciones } from '@/lib/planilla-retenciones'
 
 export interface RetencionPlanillaItem {
@@ -24,6 +31,10 @@ export interface RetencionPlanillaItem {
   idEmbargo: number | null
   expediente: string
   saldoDisponible: number
+  /** Estado actual del embargo elegido. */
+  estadoEmbargo: string
+  /** El embargo está en espera y pasará a activo al confirmar. */
+  activara: boolean
   /**
    * crear / actualizar: se carga la retención.
    * no_imputacion: el embargo está cancelado (o ya marcado como no imputación);
@@ -99,12 +110,23 @@ async function buscarAgentesPorDnis(dnis: string[]) {
   return agentes
 }
 
-async function buscarEmbargosActivos(idsAgente: number[]) {
+async function buscarEmbargosAplicables(idsAgente: number[]) {
   if (idsAgente.length === 0) return []
   return prisma.eMBARGO.findMany({
-    where: { ID_AGENTE: { in: idsAgente }, BIT_BORRADO: false, ESTADO: 'ACTIVO' },
-    select: { ID_EMBARGO: true, ID_AGENTE: true, EXPEDIENTE: true, DEUDA: true },
-    orderBy: { ID_EMBARGO: 'asc' },
+    where: {
+      ID_AGENTE: { in: idsAgente },
+      BIT_BORRADO: false,
+      ESTADO_RETENCION: { NOMBRE: { in: ['ACTIVO', 'ESPERA'] } },
+    },
+    select: {
+      ID_EMBARGO: true,
+      ID_AGENTE: true,
+      EXPEDIENTE: true,
+      DEUDA: true,
+      FECHA_ALTA: true,
+      ESTADO_RETENCION: { select: { NOMBRE: true } },
+    },
+    orderBy: [{ FECHA_ALTA: 'asc' }, { ID_EMBARGO: 'asc' }],
   })
 }
 
@@ -114,36 +136,25 @@ async function buscarEmbargosNoImputacion(idsAgente: number[]) {
     where: {
       ID_AGENTE: { in: idsAgente },
       BIT_BORRADO: false,
-      ESTADO: { in: ['CANCELADO', 'NO_IMPUTACION'] },
+      ESTADO_RETENCION: { NOMBRE: { in: ['CANCELADO', 'NO_IMPUTACION'] } },
     },
-    select: { ID_EMBARGO: true, ID_AGENTE: true, ESTADO: true, EXPEDIENTE: true },
+    select: { ID_EMBARGO: true, ID_AGENTE: true, EXPEDIENTE: true },
     orderBy: [{ FECHA_ALTA: 'desc' }, { ID_EMBARGO: 'desc' }],
   })
 }
 
-type EmbargoPlanilla = Awaited<ReturnType<typeof buscarEmbargosActivos>>[number]
-
-function montoRetenido(retencion: {
-  RETENCION_MENSUAL: unknown
-  RETENCION_SUELDO: unknown
-  RETENCION_REFRIGERIO: unknown
-}): number {
-  const mensual = Number(retencion.RETENCION_MENSUAL ?? 0)
-  if (mensual > 0) return roundMoney(mensual)
-  return roundMoney(Number(retencion.RETENCION_SUELDO ?? 0) + Number(retencion.RETENCION_REFRIGERIO ?? 0))
+type RetencionPlanilla = {
+  ID_RETENCION: number
+  ID_EMBARGO: number
+  PERIODO: string
+  RETENCION_MENSUAL: Prisma.Decimal | number | null
+  RETENCION_SUELDO: Prisma.Decimal | number | null
+  RETENCION_REFRIGERIO: Prisma.Decimal | number | null
+  DEVOLUCION: Prisma.Decimal | number
 }
 
-function agruparRetencionesPorEmbargo(
-  retenciones: {
-    ID_EMBARGO: number
-    PERIODO: string
-    RETENCION_MENSUAL: unknown
-    RETENCION_SUELDO: unknown
-    RETENCION_REFRIGERIO: unknown
-    DEVOLUCION: unknown
-  }[],
-) {
-  const porEmbargo = new Map<number, typeof retenciones>()
+function agruparRetencionesPorEmbargo(retenciones: RetencionPlanilla[]) {
+  const porEmbargo = new Map<number, RetencionPlanilla[]>()
   for (const retencion of retenciones) {
     const lista = porEmbargo.get(retencion.ID_EMBARGO) ?? []
     lista.push(retencion)
@@ -153,15 +164,17 @@ function agruparRetencionesPorEmbargo(
 }
 
 function saldoPrevioEmbargo(
-  embargo: EmbargoPlanilla,
+  embargo: CandidatoRetencion,
   periodo: string,
   retenciones: ReturnType<typeof agruparRetencionesPorEmbargo>,
 ): number {
-  const previas = (retenciones.get(embargo.ID_EMBARGO) ?? []).filter((retencion) => retencion.PERIODO < periodo)
+  const previas = (retenciones.get(embargo.idEmbargo) ?? []).filter(
+    (retencion) => retencion.PERIODO < periodo,
+  )
   return roundMoney(
     previas.reduce(
       (acc, retencion) => acc - montoRetenido(retencion) + Number(retencion.DEVOLUCION),
-      Number(embargo.DEUDA),
+      embargo.deuda,
     ),
   )
 }
@@ -187,28 +200,15 @@ export async function analizarPlanillaRetencionesArchivo(
     agentePorDni.set((agente.DNI_AGENTE ?? '').replace(/\D/g, ''), agente)
   }
 
-  const embargos = await buscarEmbargosActivos(
+  const embargos = await buscarEmbargosAplicables(
     agentes.map((agente) => agente.ID_DATOS_PERSONALES_AGENTE_JUBILA),
   )
-  const embargoPorAgente = new Map<number, EmbargoPlanilla>()
-  for (const embargo of embargos) {
-    if (!embargoPorAgente.has(embargo.ID_AGENTE)) embargoPorAgente.set(embargo.ID_AGENTE, embargo)
-  }
-
-  const idsSinActivo = agentes
-    .filter((agente) => !embargoPorAgente.has(agente.ID_DATOS_PERSONALES_AGENTE_JUBILA))
-    .map((agente) => agente.ID_DATOS_PERSONALES_AGENTE_JUBILA)
-  const embargosNoImputacion = await buscarEmbargosNoImputacion(idsSinActivo)
-  const noImputacionPorAgente = new Map<number, (typeof embargosNoImputacion)[number]>()
-  for (const embargo of embargosNoImputacion) {
-    if (!noImputacionPorAgente.has(embargo.ID_AGENTE)) noImputacionPorAgente.set(embargo.ID_AGENTE, embargo)
-  }
-
-  const idsEmbargo = [...embargoPorAgente.values()].map((embargo) => embargo.ID_EMBARGO)
+  const idsEmbargo = embargos.map((embargo) => embargo.ID_EMBARGO)
   const retenciones = idsEmbargo.length
     ? await prisma.rETENCION_EMBARGO.findMany({
         where: { ID_EMBARGO: { in: idsEmbargo } },
         select: {
+          ID_RETENCION: true,
           ID_EMBARGO: true,
           PERIODO: true,
           RETENCION_MENSUAL: true,
@@ -219,6 +219,49 @@ export async function analizarPlanillaRetencionesArchivo(
       })
     : []
   const retencionesPorEmbargo = agruparRetencionesPorEmbargo(retenciones)
+
+  const candidatosPorAgente = new Map<number, CandidatoRetencion[]>()
+  for (const embargo of embargos) {
+    const lista = candidatosPorAgente.get(embargo.ID_AGENTE) ?? []
+    lista.push({
+      idEmbargo: embargo.ID_EMBARGO,
+      idAgente: embargo.ID_AGENTE,
+      estado: embargo.ESTADO_RETENCION.NOMBRE,
+      fechaAlta: embargo.FECHA_ALTA,
+      expediente: embargo.EXPEDIENTE ?? '',
+      deuda: Number(embargo.DEUDA),
+      saldo: saldoEmbargo(
+        Number(embargo.DEUDA),
+        retencionesPorEmbargo.get(embargo.ID_EMBARGO) ?? [],
+      ),
+    })
+    candidatosPorAgente.set(embargo.ID_AGENTE, lista)
+  }
+
+  const objetivoPorAgente = new Map<number, CandidatoRetencion>()
+  for (const [idAgente, candidatos] of candidatosPorAgente) {
+    const objetivo = elegirCandidatoRetencion(candidatos)
+    if (objetivo) objetivoPorAgente.set(idAgente, objetivo)
+  }
+
+  const idsSinActivo = agentes
+    .filter((agente) => !objetivoPorAgente.has(agente.ID_DATOS_PERSONALES_AGENTE_JUBILA))
+    .map((agente) => agente.ID_DATOS_PERSONALES_AGENTE_JUBILA)
+  const embargosNoImputacion = await buscarEmbargosNoImputacion(idsSinActivo)
+  const noImputacionPorAgente = new Map<number, (typeof embargosNoImputacion)[number]>()
+  for (const embargo of embargosNoImputacion) {
+    if (!noImputacionPorAgente.has(embargo.ID_AGENTE)) noImputacionPorAgente.set(embargo.ID_AGENTE, embargo)
+  }
+
+  const advertencias = [...planilla.advertencias]
+  const hayEsperaSinSaldo = [...candidatosPorAgente.values()].some((candidatos) =>
+    candidatos.some((candidato) => candidato.estado === 'ESPERA' && candidato.saldo <= 0),
+  )
+  if (hayEsperaSinSaldo) {
+    advertencias.push(
+      'Hay embargos en espera con saldo <= 0; al confirmar se pasarán a BAJA y se buscará la siguiente espera.',
+    )
+  }
 
   const items: RetencionPlanillaItem[] = []
   for (const fila of planilla.filas) {
@@ -243,6 +286,8 @@ export async function analizarPlanillaRetencionesArchivo(
       idEmbargo: null,
       expediente: '',
       saldoDisponible: 0,
+      estadoEmbargo: '',
+      activara: false,
       accion: 'error',
     }
 
@@ -251,7 +296,7 @@ export async function analizarPlanillaRetencionesArchivo(
       continue
     }
 
-    const embargo = embargoPorAgente.get(agente.ID_DATOS_PERSONALES_AGENTE_JUBILA)
+    const embargo = objetivoPorAgente.get(agente.ID_DATOS_PERSONALES_AGENTE_JUBILA)
     if (!embargo) {
       const noImputacion = noImputacionPorAgente.get(agente.ID_DATOS_PERSONALES_AGENTE_JUBILA)
       if (noImputacion) {
@@ -261,23 +306,26 @@ export async function analizarPlanillaRetencionesArchivo(
           ...base,
           idEmbargo: noImputacion.ID_EMBARGO,
           expediente: noImputacion.EXPEDIENTE ?? '',
+          estadoEmbargo: 'NO_IMPUTACION',
           accion: 'no_imputacion',
         })
         continue
       }
-      items.push({ ...base, error: 'El agente no tiene un embargo activo.' })
+      items.push({ ...base, error: 'El agente no tiene un embargo activo ni en espera.' })
       continue
     }
 
     const saldoDisponible = saldoPrevioEmbargo(embargo, planilla.periodo, retencionesPorEmbargo)
-    const existente = (retencionesPorEmbargo.get(embargo.ID_EMBARGO) ?? []).find(
+    const existente = (retencionesPorEmbargo.get(embargo.idEmbargo) ?? []).find(
       (retencion) => retencion.PERIODO === planilla.periodo,
     )
     const item: RetencionPlanillaItem = {
       ...base,
-      idEmbargo: embargo.ID_EMBARGO,
-      expediente: embargo.EXPEDIENTE ?? '',
+      idEmbargo: embargo.idEmbargo,
+      expediente: embargo.expediente,
       saldoDisponible: Math.max(saldoDisponible, 0),
+      estadoEmbargo: embargo.estado,
+      activara: embargo.estado === 'ESPERA',
     }
 
     if (fila.total > saldoDisponible) {
@@ -324,6 +372,6 @@ export async function analizarPlanillaRetencionesArchivo(
     periodo: planilla.periodo,
     items,
     resumen,
-    advertencias: planilla.advertencias,
+    advertencias,
   }
 }

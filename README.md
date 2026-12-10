@@ -18,6 +18,7 @@ Nuevo módulo con cuatro pestañas internas, sin saltos de página:
   - Detalle mensual de retenciones con **Retención Sueldo**, **Retención Refrigerio**, retención total y saldo.
   - Alta, modificación y eliminación de retenciones con carga manual de importes y recálculo automático de saldos.
   - Cambio rápido de estado con captura del motivo de baja/cancelación (alimenta la consulta “Bajas x Ren./Dec.”) e impresión de la ficha.
+  - **Circuito de estados:** todo embargo nuevo queda en ESPERA. Pasa a ACTIVO cuando se carga una retención: si el agente ya tiene un activo, la retención se imputa ahí; si no, se activa el embargo más antiguo en ESPERA. La planilla de liquidación y “Imputar período” aplican la misma regla.
 
 - **Consultas**
   - Todas, por agente, por programa, por expediente, cancelaciones, devoluciones, no imputaciones, altas, bajas cobrando, bajas por renuncia/decreto, activos sin retención y primer mes de retención.
@@ -48,8 +49,9 @@ Nuevo módulo con cuatro pestañas internas, sin saltos de página:
 
 El módulo usa estas tablas (SQL Server, base `sistemasCCHH`):
 
-- `RETENCIONES_EMBARGO`: cabecera del embargo por agente. `ESTADO` es una FK a
-  `RETENCIONES_ESTADO_RETENCION.NOMBRE` (`fk_ret_embargo_estado`).
+- `RETENCIONES_EMBARGO`: cabecera del embargo por agente.
+  `ID_ESTADO_RETENCION` es una FK a
+  `RETENCIONES_ESTADO_RETENCION.ID_ESTADO_RETENCION` (`fk_ret_embargo_estado_id`).
 - `RETENCIONES_RETENCION_EMBARGO`: detalle mensual, único por embargo y período.
 - `RETENCIONES_ESTADO_RETENCION`: catálogo de estados (`ESPERA`, `ACTIVO`,
   `NO_IMPUTACION`, `BAJA`, `CANCELADO`).
@@ -60,21 +62,24 @@ El módulo usa estas tablas (SQL Server, base `sistemasCCHH`):
   El índice único filtrado `uq_ret_hist_abierto` garantiza una sola fila abierta
   por embargo.
 
-La migración del historial está en:
+La migración que reemplazó `ESTADO` (varchar) por `ID_ESTADO_RETENCION` está
+en:
 
 ```text
-prisma/migrations/202612090001_historial_estados_hibrido/migration.sql
+prisma/migrations/202612100001_embargo_estado_id/
 ```
 
-Es idempotente y se aplica con Prisma contra la base configurada en
-`DATABASE_URL` (SQL Server):
+Se aplica en tres pasos con la aplicación detenida (`01_prepare.sql`,
+`02_backfill.sql` y `trigger.sql`) usando:
 
 ```bash
-npx prisma db execute --file prisma/migrations/202612090001_historial_estados_hibrido/migration.sql --schema prisma/schema.prisma
+npx prisma db execute --file prisma/migrations/202612100001_embargo_estado_id/01_prepare.sql --schema prisma/schema.prisma
+npx prisma db execute --file prisma/migrations/202612100001_embargo_estado_id/02_backfill.sql --schema prisma/schema.prisma
+npx prisma db execute --file prisma/migrations/202612100001_embargo_estado_id/trigger.sql --schema prisma/schema.prisma
 ```
 
-El archivo `trigger.sql` contiene el trigger y `backfill.sql` la reconciliación
-del historial por separado, para revisarlos o ejecutarlos en dos pasos.
+El detalle está en el `README.md` de esa carpeta. El historial de estados se
+agregó con la migración `202612090001_historial_estados_hibrido/` (ya aplicada).
 
 Luego regenerar el cliente:
 

@@ -181,8 +181,9 @@ export default function ImportarRetencionesPlanilla({ onImported }: { onImported
           <h3 className="text-sm font-bold text-slate-800">Importar retenciones desde planilla (Excel)</h3>
           <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500">
             Lee la planilla de liquidación, toma las filas de <strong>Sueldo</strong> y <strong>Refrigerio REM</strong> con
-            código <strong>8500 (Embargos Varios)</strong> y prepara la retención del período para cada DNI con embargo
-            activo. Si el embargo está cancelado y aparece una cuota nueva, queda marcado como{' '}
+            código <strong>8500 (Embargos Varios)</strong> y prepara la retención del período para cada DNI. Si el agente
+            tiene un embargo activo, se imputa ahí; si no, se activa el más antiguo en espera y se le carga la retención.
+            Si el embargo está cancelado y aparece una cuota nueva, queda marcado como{' '}
             <strong>No imputación</strong> para su revisión.
           </p>
         </div>
@@ -392,6 +393,9 @@ export default function ImportarRetencionesPlanilla({ onImported }: { onImported
                       </td>
                       <td className="px-2 py-1.5">
                         <AccionBadge item={item} />
+                        {item.activara && (
+                          <p className="mt-1 text-[10px] leading-tight text-amber-700">Pasará a activo</p>
+                        )}
                         {item.error && <p className="mt-1 text-[10px] leading-tight text-rose-600">{item.error}</p>}
                         {item.accion === 'no_imputacion' && (
                           <p className="mt-1 text-[10px] leading-tight text-violet-600">

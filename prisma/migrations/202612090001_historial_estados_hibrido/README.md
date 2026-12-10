@@ -1,5 +1,9 @@
 # Historial de estados de embargos (modelo híbrido)
 
+> Nota: esta migración se aplicó antes de reemplazar `ESTADO` por
+> `ID_ESTADO_RETENCION`. No volver a ejecutarla después de
+> `202612100001_embargo_estado_id`.
+
 - `migration.sql`: migración completa e idempotente (trigger + reconciliación + índice).
 - `trigger.sql`: solo el trigger `trg_ret_hist_estado`.
 - `backfill.sql`: solo la reconciliación del historial y el índice `uq_ret_hist_abierto`.

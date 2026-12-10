@@ -76,7 +76,7 @@ export default function ActualizarEmbargos({
       <ActionCard
         icon={<FileSpreadsheet className="h-4 w-4" />}
         title="Interfaz VISMA · Embargos"
-        description="Genera el Excel que se envía a VISMA para liquidar los sueldos: una fila por legajo con el saldo pendiente actual, calculado con todas las retenciones ya registradas. El mes a liquidar solo define la fecha (día 1) y el nombre del archivo."
+        description="Genera el Excel que se envía a VISMA para liquidar los sueldos: una fila por legajo con el saldo pendiente actual, calculado con todas las retenciones ya registradas. Si el agente no tiene embargo activo, se incluye su embargo en espera más antiguo con saldo pendiente. El mes a liquidar solo define la fecha (día 1) y el nombre del archivo."
         tone="emerald"
       >
         <PeriodPicker

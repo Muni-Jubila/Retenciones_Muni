@@ -221,10 +221,10 @@ model CARRERA_ADMINISTRATIVA {
 model EMBARGO {
   ID_EMBARGO                     Int                            @id(map: "PK__EMBARGO__ID") @default(autoincrement())
   ID_AGENTE                      Int
-  /// Estado actual del embargo. FK a RETENCIONES_ESTADO_RETENCION.NOMBRE.
+  /// Estado actual del embargo. FK a RETENCIONES_ESTADO_RETENCION.ID_ESTADO_RETENCION.
   /// El historial de transiciones vive en RETENCIONES_HISTORIAL_ESTADO.
-  ESTADO                         String                         @default("ESPERA") @db.NVarChar(60)
-  ESTADO_RETENCION               RETENCIONES_ESTADO_RETENCION   @relation(fields: [ESTADO], references: [NOMBRE], onDelete: NoAction, onUpdate: Cascade, map: "fk_ret_embargo_estado")
+  ID_ESTADO_RETENCION            Int
+  ESTADO_RETENCION               RETENCIONES_ESTADO_RETENCION   @relation(fields: [ID_ESTADO_RETENCION], references: [ID_ESTADO_RETENCION], onDelete: NoAction, onUpdate: NoAction, map: "fk_ret_embargo_estado_id")
   AUTOS                          String?                        @db.NVarChar(500)
   /// N° de expediente judicial (SAC), el dato que identifica el oficio.
   EXPEDIENTE                     String?                        @db.NVarChar(100)
@@ -261,7 +261,7 @@ model EMBARGO {
 
   @@index([ID_AGENTE, BIT_BORRADO], map: "idx_embargo_id_agente")
   @@index([EXPEDIENTE], map: "idx_embargo_expediente")
-  @@index([ESTADO, BIT_BORRADO], map: "idx_embargo_estado")
+  @@index([ID_ESTADO_RETENCION, BIT_BORRADO], map: "idx_embargo_estado")
   @@map("RETENCIONES_EMBARGO")
 }
 

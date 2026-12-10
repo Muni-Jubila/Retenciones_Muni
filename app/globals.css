@@ -89,31 +89,93 @@
   }
 }
 
-/* Tema personalizado, limitado a la cuenta ferrando_m. */
+/* Tema personalizado, limitado a la cuenta ferrando_m.
+   Reemplaza la paleta azul por rosa/lila/violeta y ajusta los tokens base. */
 .theme-pink {
+  color-scheme: light;
   background-color: #fff4f8 !important;
-}
 
-.theme-pink [class*="bg-[#172554]"] {
-  background-color: #8c365e !important;
-}
+  --background: #fff4f8;
+  --foreground: #3b0a24;
+  --card: #fffafd;
+  --card-foreground: #3b0a24;
+  --popover: #fffafd;
+  --popover-foreground: #3b0a24;
+  --primary: #b74e7b;
+  --primary-foreground: #ffffff;
+  --secondary: #fdf2f8;
+  --secondary-foreground: #831843;
+  --muted: #fdf2f8;
+  --muted-foreground: #9d3c68;
+  --accent: #fce7f3;
+  --accent-foreground: #831843;
+  --border: #f3cfe0;
+  --input: #f3cfe0;
+  --ring: #d68ab0;
+  --sidebar: #8c365e;
+  --sidebar-foreground: #fdf2f8;
+  --sidebar-primary: #b74e7b;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #a8416d;
+  --sidebar-accent-foreground: #fce7f3;
+  --sidebar-border: #9d3c68;
+  --sidebar-ring: #d68ab0;
 
-.theme-pink [class*="bg-[#1e3a8a]"],
-.theme-pink [class*="bg-[#1d4ed8]"] {
-  background-color: #b74e7b !important;
-}
+  /* Tailwind 4 usa estas variables para bg-blue-*, text-blue-*, border-blue-*,
+     ring-blue-*, hover:*, focus:*, etc. Cambiarlas acá cambia toda la gama. */
+  --color-blue-50: #fff1f7;
+  --color-blue-100: #fce7f3;
+  --color-blue-200: #fbcfe8;
+  --color-blue-300: #f9a8d4;
+  --color-blue-400: #f472b6;
+  --color-blue-500: #db4b8c;
+  --color-blue-600: #b74e7b;
+  --color-blue-700: #9d3c68;
+  --color-blue-800: #831843;
+  --color-blue-900: #500724;
+  --color-blue-950: #3b0a24;
 
-.theme-pink [class*="text-[#1e3a8a]"],
-.theme-pink [class*="text-blue-700"] {
-  color: #a8416d !important;
-}
+  --color-sky-50: var(--color-blue-50);
+  --color-sky-100: var(--color-blue-100);
+  --color-sky-200: var(--color-blue-200);
+  --color-sky-300: var(--color-blue-300);
+  --color-sky-400: var(--color-blue-400);
+  --color-sky-500: var(--color-blue-500);
+  --color-sky-600: var(--color-blue-600);
+  --color-sky-700: var(--color-blue-700);
+  --color-sky-800: var(--color-blue-800);
+  --color-sky-900: var(--color-blue-900);
+  --color-sky-950: var(--color-blue-950);
 
-.theme-pink [class*="text-blue-200"] {
-  color: #f3c5d7 !important;
-}
+  --color-indigo-50: var(--color-blue-50);
+  --color-indigo-100: var(--color-blue-100);
+  --color-indigo-200: var(--color-blue-200);
+  --color-indigo-300: var(--color-blue-300);
+  --color-indigo-400: var(--color-blue-400);
+  --color-indigo-500: var(--color-blue-500);
+  --color-indigo-600: var(--color-blue-600);
+  --color-indigo-700: var(--color-blue-700);
+  --color-indigo-800: var(--color-blue-800);
+  --color-indigo-900: var(--color-blue-900);
+  --color-indigo-950: var(--color-blue-950);
 
-.theme-pink [class*="text-blue-500"] {
-  color: #c86690 !important;
+  --color-cyan-50: var(--color-blue-50);
+  --color-cyan-100: var(--color-blue-100);
+  --color-cyan-200: var(--color-blue-200);
+  --color-cyan-300: var(--color-blue-300);
+  --color-cyan-400: var(--color-blue-400);
+  --color-cyan-500: var(--color-blue-500);
+  --color-cyan-600: var(--color-blue-600);
+  --color-cyan-700: var(--color-blue-700);
+  --color-cyan-800: var(--color-blue-800);
+  --color-cyan-900: var(--color-blue-900);
+  --color-cyan-950: var(--color-blue-950);
+
+  --color-corp-dark: #8c365e;
+  --color-corp-blue: #b74e7b;
+  --color-corp-mid: #b74e7b;
+  --color-corp-light: #fce7f3;
+  --color-workspace: #fff4f8;
 }
 
 /* Solo el token exacto bg-white: no debe pisar bg-white/10 ni bg-white/15
@@ -122,36 +184,103 @@
   background-color: #fffafd !important;
 }
 
-.theme-pink [class*="bg-slate-50"] {
-  background-color: #fff7fa !important;
+/* Colores azules escritos como valores arbitrarios (no usan variables). */
+.theme-pink [class~="bg-[#1e3a8a]"] {
+  background-color: #b74e7b !important;
 }
 
-.theme-pink [class*="bg-blue-50"] {
-  background-color: #fdf0f5 !important;
+.theme-pink [class~="bg-[#172554]"] {
+  background-color: #8c365e !important;
 }
 
-.theme-pink [class*="bg-blue-100"] {
-  background-color: #fce5ee !important;
+.theme-pink [class~="bg-[#1d4ed8]"] {
+  background-color: #b74e7b !important;
 }
 
-.theme-pink [class*="border-blue-200"] {
-  border-color: #f1c4d4 !important;
+.theme-pink [class*="bg-[#1e3a8a]/"] {
+  background-color: rgba(183, 78, 123, 0.14) !important;
 }
 
-.theme-pink [class*="border-[#1e3a8a]"] {
+.theme-pink [class~="bg-[#dce8f5]"] {
+  background-color: #fff1f7 !important;
+}
+
+.theme-pink [class~="text-[#1e3a8a]"] {
+  color: #9d3c68 !important;
+}
+
+.theme-pink [class~="text-[#172554]"] {
+  color: #831843 !important;
+}
+
+.theme-pink [class~="border-[#1e3a8a]"] {
   border-color: #b74e7b !important;
 }
 
-.theme-pink [class*="hover:bg-[#172554]"]:hover {
+.theme-pink [class*="border-[#1e3a8a]/"] {
+  border-color: rgba(183, 78, 123, 0.45) !important;
+}
+
+.theme-pink [class~="ring-[#1e3a8a]"] {
+  --tw-ring-color: #b74e7b !important;
+}
+
+.theme-pink [class*="ring-[#1e3a8a]/"] {
+  --tw-ring-color: rgba(183, 78, 123, 0.35) !important;
+}
+
+.theme-pink [class*="ring-[#93c5fd]"] {
+  --tw-ring-color: #e9a8c6 !important;
+}
+
+/* Variantes hover/focus/file de los azules arbitrarios. */
+.theme-pink [class*="hover:bg-[#172554]"]:hover,
+.theme-pink [class*="hover:bg-[#1e3a8a]"]:hover {
   background-color: #a8416d !important;
 }
 
-.theme-pink [class*="hover:bg-blue-100"]:hover {
-  background-color: #f7d3e1 !important;
+.theme-pink [class*="hover:text-[#1e3a8a]"]:hover {
+  color: #9d3c68 !important;
+}
+
+.theme-pink [class*="hover:text-[#172554]"]:hover {
+  color: #831843 !important;
+}
+
+.theme-pink [class*="hover:border-[#1e3a8a]"]:hover {
+  border-color: #b74e7b !important;
 }
 
 .theme-pink [class*="focus:border-[#1e3a8a]"]:focus {
-  border-color: #c86690 !important;
+  border-color: #b74e7b !important;
+}
+
+.theme-pink [class*="file:bg-[#1e3a8a]"]::file-selector-button {
+  background-color: #b74e7b !important;
+  color: #ffffff !important;
+}
+
+.theme-pink [class*="hover:file:bg-[#172554]"]:hover::file-selector-button {
+  background-color: #a8416d !important;
+}
+
+/* Cabecera del agente: el degradado usa clases from-/to- con hex. */
+.theme-pink [class*="bg-gradient-to-r"][class*="from-[#172554]"] {
+  background-image: linear-gradient(to right, #8c365e, #b74e7b) !important;
+}
+
+/* Superficies neutras: sólo el token exacto para no pisar los fondos
+   translúcidos de la cabecera (bg-white/10, bg-white/15, etc.). */
+.theme-pink [class~="bg-slate-50"] {
+  background-color: #fff7fa !important;
+}
+
+.theme-pink [class*="hover:bg-slate-50"]:hover {
+  background-color: #fff7fa !important;
+}
+
+.theme-pink [class*="bg-slate-50/"] {
+  background-color: rgba(255, 247, 250, 0.7) !important;
 }
 
 /* Impresión de fichas de embargos: sólo el contenido principal. */

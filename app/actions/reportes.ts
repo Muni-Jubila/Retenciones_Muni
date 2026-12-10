@@ -78,7 +78,7 @@ export async function obtenerReporteSaldos(periodo: string): Promise<ReporteSald
         DEUDA: true,
         FECHA_ALTA: true,
         FECHA_BAJA: true,
-        ESTADO: true,
+        ESTADO_RETENCION: { select: { NOMBRE: true } },
         EXPEDIENTE: true,
         DATOS_PERSONALES_AGENTE_JUBILA: {
           select: {
@@ -184,7 +184,7 @@ export async function obtenerReporteSaldos(periodo: string): Promise<ReporteSald
           dni: (embargo.DATOS_PERSONALES_AGENTE_JUBILA.DNI_AGENTE ?? '').replace(/\D/g, ''),
           agente,
           expediente: embargo.EXPEDIENTE ?? '',
-          estado: embargo.ESTADO,
+          estado: embargo.ESTADO_RETENCION.NOMBRE,
           deuda,
           retenido,
           saldo: redondear(deuda - retenido),

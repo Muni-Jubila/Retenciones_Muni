@@ -58,7 +58,7 @@ export default function InformesEmbargos() {
       }
       setEsperas(resultado)
       setNotice(
-        `Esperas actualizadas: ${resultado.procesados} revisadas, ${resultado.activados} activadas, ${resultado.cancelados} dadas de baja y ${resultado.ajustados} con saldo ajustado.`,
+        `Esperas actualizadas: ${resultado.procesados} revisadas, ${resultado.cancelados} dadas de baja y ${resultado.ajustados} con saldo ajustado.`,
       )
     } catch {
       setError('No se pudieron actualizar las esperas. Verifique la conexión.')
@@ -196,7 +196,7 @@ export default function InformesEmbargos() {
         <ActionCard
           icon={<RefreshCw className="h-4 w-4" />}
           title="Actualizar esperas y saldos"
-          description="Recalcula los saldos de todos los embargos, pasa a baja las deudas saldadas y activa la siguiente espera del agente."
+          description="Recalcula los saldos de todos los embargos y pasa a baja las deudas saldadas. Las esperas no se activan acá: se activan al cargar una retención."
           tone="blue"
         >
           <button
@@ -211,7 +211,7 @@ export default function InformesEmbargos() {
           {esperas && (
             <div className="grid grid-cols-3 gap-2 text-center">
               <div className="rounded-lg bg-slate-50 p-2"><p className="text-lg font-bold text-slate-800">{esperas.procesados}</p><p className="text-[9px] uppercase text-slate-400">Revisados</p></div>
-              <div className="rounded-lg bg-emerald-50 p-2"><p className="text-lg font-bold text-emerald-700">{esperas.activados}</p><p className="text-[9px] uppercase text-emerald-600">Activados</p></div>
+              <div className="rounded-lg bg-emerald-50 p-2"><p className="text-lg font-bold text-emerald-700">{esperas.ajustados}</p><p className="text-[9px] uppercase text-emerald-600">Ajustados</p></div>
               <div className="rounded-lg bg-slate-100 p-2"><p className="text-lg font-bold text-slate-600">{esperas.cancelados}</p><p className="text-[9px] uppercase text-slate-500">Bajas</p></div>
             </div>
           )}
@@ -221,7 +221,7 @@ export default function InformesEmbargos() {
         <ActionCard
           icon={<CalendarCheck2 className="h-4 w-4" />}
           title="Imputar sueldo / refrigerio"
-          description="Genera la retención del período para todos los embargos activos usando el importe mensual configurado (o el porcentaje/saldo). Omite los que ya tienen ese mes."
+          description="Genera la retención del período por agente: si tiene un activo se imputa ahí; si no, activa el más antiguo en espera. Usa el importe mensual configurado (o el porcentaje/saldo) y omite los que ya tienen ese mes."
           tone="emerald"
         >
           <PeriodPicker value={periodo} onChange={setPeriodo} />
@@ -341,8 +341,8 @@ export default function InformesEmbargos() {
         {/* Altas / activar esperas */}
         <ActionCard
           icon={<CalendarSync className="h-4 w-4" />}
-          title="Altas · Activar la siguiente espera"
-          description="Revisa los embargos pendientes y activa la primera espera cuando el agente no tiene ningún embargo activo, dejándola lista para el próximo sueldo."
+          title="Altas · Revisar esperas"
+          description="Recalcula los saldos de los embargos en espera. La activación de una espera ocurre cuando se carga una retención, no desde esta pantalla."
           tone="emerald"
         >
           <button
@@ -352,10 +352,10 @@ export default function InformesEmbargos() {
             className="flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-60"
           >
             {running === 'esperas' ? <Loader2 className="h-4 w-4 animate-spin" /> : <CalendarSync className="h-4 w-4" />}
-            Activar esperas
+            Revisar esperas
           </button>
           <p className="text-[10px] text-slate-400">
-            Si el agente ya tiene un embargo activo, las altas permanecen en estado E (espera).
+            Los embargos nuevos quedan en espera hasta que se les cargue una retención.
           </p>
         </ActionCard>
       </div>

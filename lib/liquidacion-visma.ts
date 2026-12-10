@@ -4,7 +4,8 @@ import ExcelJS from 'exceljs'
  * Archivo de interfaz para VISMA (liquidación de sueldos).
  *
  * Formato equivalente al CSV "interfaz embargos" que usa el circuito:
- * una fila por agente con el saldo pendiente del embargo activo.
+ * una fila por agente con el saldo pendiente del embargo activo o, si no tiene
+ * uno activo, de su embargo en espera más antiguo con saldo pendiente.
  */
 
 export interface FilaLiquidacionVisma {

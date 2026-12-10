@@ -106,12 +106,16 @@ async function analizarContenido(
     try {
       const embargos = await prisma.eMBARGO.findMany({
         where: { ID_AGENTE: agente.id, BIT_BORRADO: false },
-        select: { ID_EMBARGO: true, EXPEDIENTE: true, ESTADO: true },
+        select: {
+          ID_EMBARGO: true,
+          EXPEDIENTE: true,
+          ESTADO_RETENCION: { select: { NOMBRE: true } },
+        },
       })
       embargosExistentes = embargos.map((embargo) => ({
         id: embargo.ID_EMBARGO,
         expediente: embargo.EXPEDIENTE ?? '',
-        estado: embargo.ESTADO,
+        estado: embargo.ESTADO_RETENCION.NOMBRE,
       }))
     } catch (error) {
       logServerError('[analizarOficioJudicial] Error al consultar embargos:', error)

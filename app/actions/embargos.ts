@@ -9,6 +9,7 @@ import type { FilaLiquidacionVisma } from '@/lib/liquidacion-visma'
 import { getDateValidationError } from '@/lib/format-utils'
 import { fechaBuenosAires, rangoDiaBuenosAires, rangoPeriodoBuenosAires } from '@/lib/timezone'
 import { conAuditoria, establecerMotivoAuditoria } from '@/lib/auditoria'
+import { resolverEmbargoParaRetencion } from '@/lib/embargo-retencion'
 import {
   ESTADOS_EMBARGO,
   formatExpedienteRetenciones,
@@ -44,6 +45,9 @@ const includeEmbargo = {
       SECRETARIA: true,
       CARGO: true,
     },
+  },
+  ESTADO_RETENCION: {
+    select: { NOMBRE: true },
   },
   RETENCION_EMBARGO: {
     orderBy: { PERIODO: 'asc' as const },
@@ -136,7 +140,7 @@ function mapEmbargo(fila: EmbargoDb): Embargo {
       nombre: fila.DATOS_PERSONALES_AGENTE_JUBILA.NOMBRE_AGENTE,
       segundoNombre: fila.DATOS_PERSONALES_AGENTE_JUBILA.SEGUNDO_NOMBRE_AGENTE,
     }),
-    estado: (fila.ESTADO as EstadoEmbargo) ?? 'ESPERA',
+    estado: (fila.ESTADO_RETENCION.NOMBRE as EstadoEmbargo) ?? 'ESPERA',
     autos: fila.AUTOS ?? '',
     expediente: fila.EXPEDIENTE ?? '',
     expedienteRetenciones: formatExpedienteRetenciones(fila.NRO_EXPEDIENTE_RETENCIONES),
@@ -236,73 +240,16 @@ function esEstadoCerrado(estado: string): boolean {
 }
 
 /**
- * El primer embargo de un agente queda ACTIVO; si ya tiene otro vigente o en
- * espera, el nuevo se carga en ESPERA. Los estados no se eligen desde el alta.
- */
-async function estadoInicialEmbargo(idAgente: number): Promise<EstadoEmbargo> {
-  const anterior = await prisma.eMBARGO.findFirst({
-    where: {
-      ID_AGENTE: idAgente,
-      BIT_BORRADO: false,
-      ESTADO: { in: ['ACTIVO', 'ESPERA'] },
-    },
-    select: { ID_EMBARGO: true },
-  })
-  return anterior ? 'ESPERA' : 'ACTIVO'
-}
-
-/**
- * Activa el siguiente embargo en espera del agente cuando no queda ninguno
- * activo. Devuelve true si activó un registro.
- */
-async function activarSiguienteEmbargoEnEspera(idAgente: number, excluirId?: number): Promise<boolean> {
-  const activo = await prisma.eMBARGO.findFirst({
-    where: {
-      ID_AGENTE: idAgente,
-      BIT_BORRADO: false,
-      ESTADO: 'ACTIVO',
-      ...(excluirId ? { ID_EMBARGO: { not: excluirId } } : {}),
-    },
-    select: { ID_EMBARGO: true },
-  })
-  if (activo) return false
-
-  const siguiente = await prisma.eMBARGO.findFirst({
-    where: {
-      ID_AGENTE: idAgente,
-      BIT_BORRADO: false,
-      ESTADO: 'ESPERA',
-      ...(excluirId ? { ID_EMBARGO: { not: excluirId } } : {}),
-    },
-    orderBy: [{ FECHA_ALTA: 'asc' }, { ID_EMBARGO: 'asc' }],
-    select: { ID_EMBARGO: true },
-  })
-  if (!siguiente) return false
-
-  try {
-    await prisma.eMBARGO.update({
-      where: { ID_EMBARGO: siguiente.ID_EMBARGO },
-      data: { ESTADO: 'ACTIVO', FECHA_BAJA: null, MOTIVO_BAJA: null },
-    })
-  } catch (error) {
-    // Otro proceso pudo activar un embargo del mismo agente entre la lectura y
-    // la escritura. El índice único parcial impide el doble activo.
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-      return false
-    }
-    throw error
-  }
-  return true
-}
-
-/**
  * Recalcula el saldo de todas las retenciones de un embargo en orden cronológico.
  * El saldo inicial es la deuda y se descuenta cada retención, sumando devoluciones.
  */
 async function recalcularSaldos(idEmbargo: number): Promise<number | null> {
   const embargo = await prisma.eMBARGO.findUnique({
     where: { ID_EMBARGO: idEmbargo },
-    include: { RETENCION_EMBARGO: { orderBy: { PERIODO: 'asc' } } },
+    include: {
+      ESTADO_RETENCION: { select: { NOMBRE: true } },
+      RETENCION_EMBARGO: { orderBy: { PERIODO: 'asc' } },
+    },
   })
   if (!embargo) return null
 
@@ -317,20 +264,20 @@ async function recalcularSaldos(idEmbargo: number): Promise<number | null> {
     }
   }
 
-  if (saldo <= 0 && (embargo.ESTADO === 'ACTIVO' || embargo.ESTADO === 'ESPERA')) {
+  const estadoActual = embargo.ESTADO_RETENCION.NOMBRE
+  if (saldo <= 0 && (estadoActual === 'ACTIVO' || estadoActual === 'ESPERA')) {
     await prisma.eMBARGO.update({
       where: { ID_EMBARGO: idEmbargo },
       data: {
-        ESTADO: 'BAJA',
+        ESTADO_RETENCION: { connect: { NOMBRE: 'BAJA' } },
         FECHA_BAJA: new Date(),
         MOTIVO_BAJA: 'Deuda cancelada',
         SALDO_ACTUAL: decimal(saldo),
       },
     })
-    await activarSiguienteEmbargoEnEspera(embargo.ID_AGENTE, idEmbargo)
   } else if (
     saldo > 0 &&
-    embargo.ESTADO === 'BAJA' &&
+    estadoActual === 'BAJA' &&
     embargo.MOTIVO_BAJA === 'Deuda cancelada'
   ) {
     // Si se eliminó o corrigió una retención, la deuda vuelve a estar pendiente.
@@ -339,7 +286,7 @@ async function recalcularSaldos(idEmbargo: number): Promise<number | null> {
       where: {
         ID_AGENTE: embargo.ID_AGENTE,
         BIT_BORRADO: false,
-        ESTADO: 'ACTIVO',
+        ESTADO_RETENCION: { NOMBRE: 'ACTIVO' },
         ID_EMBARGO: { not: idEmbargo },
       },
       select: { ID_EMBARGO: true },
@@ -347,7 +294,7 @@ async function recalcularSaldos(idEmbargo: number): Promise<number | null> {
     await prisma.eMBARGO.update({
       where: { ID_EMBARGO: idEmbargo },
       data: {
-        ESTADO: otroActivo ? 'ESPERA' : 'ACTIVO',
+        ESTADO_RETENCION: { connect: { NOMBRE: otroActivo ? 'ESPERA' : 'ACTIVO' } },
         FECHA_BAJA: null,
         MOTIVO_BAJA: null,
         SALDO_ACTUAL: decimal(saldo),
@@ -493,13 +440,17 @@ export const crearEmbargo = conAuditoria(async (input: EmbargoInput): Promise<Em
       }
     }
 
-    const estadoNuevo = await estadoInicialEmbargo(input.idAgente)
+    // Todo embargo nuevo arranca en ESPERA. Pasa a ACTIVO cuando se carga una
+    // retención (ver resolverEmbargoParaRetencion).
+    const estadoNuevo: EstadoEmbargo = 'ESPERA'
     const creado = await prisma.eMBARGO.create({
       data: {
-        ID_AGENTE: input.idAgente,
+        DATOS_PERSONALES_AGENTE_JUBILA: {
+          connect: { ID_DATOS_PERSONALES_AGENTE_JUBILA: input.idAgente },
+        },
         ...buildEmbargoData(input),
         SALDO_ACTUAL: decimal(parseMoneyInput(input.deuda)),
-        ESTADO: estadoNuevo,
+        ESTADO_RETENCION: { connect: { NOMBRE: estadoNuevo } },
         ...(nroRetenciones ? { NRO_EXPEDIENTE_RETENCIONES: nroRetenciones } : {}),
         FECHA_ALTA: new Date(),
         FECHA_BAJA: null,
@@ -515,7 +466,7 @@ export const crearEmbargo = conAuditoria(async (input: EmbargoInput): Promise<Em
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
       return {
         ok: false,
-        error: 'El agente ya tiene un embargo activo. Recargá la ficha e intentá nuevamente.',
+        error: 'No se pudo guardar el embargo por un dato duplicado. Recargá la ficha e intentá nuevamente.',
       }
     }
     return { ok: false, error: 'No se pudo guardar el embargo.' }
@@ -536,7 +487,7 @@ export const actualizarEmbargo = conAuditoria(async (id: number, input: EmbargoI
         ID_EMBARGO: true,
         ID_AGENTE: true,
         DEUDA: true,
-        ESTADO: true,
+        ESTADO_RETENCION: { select: { NOMBRE: true } },
         NRO_EXPEDIENTE_RETENCIONES: true,
       },
     })
@@ -562,20 +513,20 @@ export const actualizarEmbargo = conAuditoria(async (id: number, input: EmbargoI
       }
     }
 
-    const estadoAnterior = actual.ESTADO as EstadoEmbargo
+    const estadoAnterior = actual.ESTADO_RETENCION.NOMBRE as EstadoEmbargo
     const estadoSolicitado = validarEstado(input.estado)
     // Desde la edición sólo se permite cancelar. Activo, en espera y baja son
     // estados automáticos del circuito.
     const cancelaAhora = estadoSolicitado === 'CANCELADO' && !esEstadoCerrado(estadoAnterior)
 
-    const data: Prisma.EMBARGOUncheckedUpdateInput = {
+    const data: Prisma.EMBARGOUpdateInput = {
       ...buildEmbargoData(input),
       FECHA_ULTIMA_MODIFICACION: new Date(),
       USUARIO_ULTIMA_MODIFICACION: session.userId,
     }
 
     if (cancelaAhora) {
-      data.ESTADO = 'CANCELADO'
+      data.ESTADO_RETENCION = { connect: { NOMBRE: 'CANCELADO' } }
       data.FECHA_BAJA = new Date()
       data.MOTIVO_BAJA = 'Cambio de estado a cancelado'
     }
@@ -608,10 +559,6 @@ export const actualizarEmbargo = conAuditoria(async (id: number, input: EmbargoI
       data,
       include: includeEmbargo,
     })
-
-    if (cancelaAhora) {
-      await activarSiguienteEmbargoEnEspera(actual.ID_AGENTE, id)
-    }
 
     // Si cambió la deuda, los saldos históricos deben recalcularse.
     if (Number(actual.DEUDA) !== Number(actualizado.DEUDA)) {
@@ -649,17 +596,21 @@ export const cambiarEstadoEmbargo = conAuditoria(async (
 
     const actual = await prisma.eMBARGO.findFirst({
       where: { ID_EMBARGO: id, BIT_BORRADO: false },
-      select: { ID_EMBARGO: true, ID_AGENTE: true, ESTADO: true },
+      select: {
+        ID_EMBARGO: true,
+        ID_AGENTE: true,
+        ESTADO_RETENCION: { select: { NOMBRE: true } },
+      },
     })
     if (!actual) return { ok: false, error: 'El embargo no existe o fue eliminado.' }
-    if (esEstadoCerrado(actual.ESTADO)) {
+    if (esEstadoCerrado(actual.ESTADO_RETENCION.NOMBRE)) {
       return { ok: false, error: 'El embargo ya está cerrado.' }
     }
 
     const actualizado = await prisma.eMBARGO.update({
       where: { ID_EMBARGO: id },
       data: {
-        ESTADO: 'CANCELADO',
+        ESTADO_RETENCION: { connect: { NOMBRE: 'CANCELADO' } },
         FECHA_BAJA: new Date(),
         MOTIVO_BAJA: motivo?.trim() || 'Cambio de estado a cancelado',
         FECHA_ULTIMA_MODIFICACION: new Date(),
@@ -667,8 +618,6 @@ export const cambiarEstadoEmbargo = conAuditoria(async (
       },
       include: includeEmbargo,
     })
-
-    await activarSiguienteEmbargoEnEspera(actual.ID_AGENTE, id)
 
     return { ok: true, embargo: mapEmbargo(actualizado) }
   } catch (error) {
@@ -684,7 +633,11 @@ export const eliminarEmbargo = conAuditoria(async (id: number): Promise<{ ok: bo
 
     const actual = await prisma.eMBARGO.findFirst({
       where: { ID_EMBARGO: id, BIT_BORRADO: false },
-      select: { ID_EMBARGO: true, ID_AGENTE: true, ESTADO: true },
+      select: {
+        ID_EMBARGO: true,
+        ID_AGENTE: true,
+        ESTADO_RETENCION: { select: { NOMBRE: true } },
+      },
     })
     if (!actual) return { ok: false, error: 'El embargo no existe o ya fue eliminado.' }
 
@@ -697,10 +650,6 @@ export const eliminarEmbargo = conAuditoria(async (id: number): Promise<{ ok: bo
         USUARIO_ULTIMA_MODIFICACION: session.userId,
       },
     })
-
-    if (actual.ESTADO === 'ACTIVO') {
-      await activarSiguienteEmbargoEnEspera(actual.ID_AGENTE, id)
-    }
 
     return { ok: true }
   } catch (error) {
@@ -739,10 +688,13 @@ export const crearRetencion = conAuditoria(async (input: RetencionInput): Promis
 
     const embargo = await prisma.eMBARGO.findFirst({
       where: { ID_EMBARGO: input.idEmbargo, BIT_BORRADO: false },
-      include: { RETENCION_EMBARGO: { orderBy: { PERIODO: 'asc' } } },
+      include: {
+        ESTADO_RETENCION: { select: { NOMBRE: true } },
+        RETENCION_EMBARGO: { orderBy: { PERIODO: 'asc' } },
+      },
     })
     if (!embargo) return { ok: false, error: 'El embargo no existe o fue eliminado.' }
-    if (embargo.ESTADO !== 'ACTIVO') {
+    if (embargo.ESTADO_RETENCION.NOMBRE !== 'ACTIVO') {
       return { ok: false, error: 'Solo se pueden agregar retenciones a un embargo activo.' }
     }
 
@@ -951,7 +903,7 @@ function buildConsultaWhere(filtros: ConsultaEmbargosFiltros): Prisma.EMBARGOWhe
   }
 
   if (filtros.estado && validarEstado(filtros.estado)) {
-    condiciones.push({ ESTADO: filtros.estado })
+    condiciones.push({ ESTADO_RETENCION: { NOMBRE: filtros.estado } })
   }
   if (filtros.periodo && validarPeriodo(filtros.periodo)) {
     condiciones.push({ RETENCION_EMBARGO: { some: { PERIODO: filtros.periodo } } })
@@ -983,20 +935,20 @@ function buildConsultaWhere(filtros: ConsultaEmbargosFiltros): Prisma.EMBARGOWhe
       if (texto) condiciones.push({ EXPEDIENTE: { contains: texto } })
       break
     case 'CANCELACIONES':
-      condiciones.push({ ESTADO: 'CANCELADO' })
+      condiciones.push({ ESTADO_RETENCION: { NOMBRE: 'CANCELADO' } })
       break
     case 'DEVOLUCIONES':
       condiciones.push({ RETENCION_EMBARGO: { some: { DEVOLUCION: { gt: 0 } } } })
       break
     case 'NO_IMPUTACIONES':
-      condiciones.push({ ESTADO: 'NO_IMPUTACION' })
+      condiciones.push({ ESTADO_RETENCION: { NOMBRE: 'NO_IMPUTACION' } })
       break
     case 'ALTAS':
       condiciones.push({ FECHA_ALTA: { gte: hace30Dias } })
       break
     case 'BAJAS_COBRANDO':
     case 'BAJAS_REN_DEC':
-      condiciones.push({ ESTADO: 'BAJA' })
+      condiciones.push({ ESTADO_RETENCION: { NOMBRE: 'BAJA' } })
       if (tipo === 'BAJAS_REN_DEC') {
         condiciones.push({
           OR: [
@@ -1017,7 +969,10 @@ function buildConsultaWhere(filtros: ConsultaEmbargosFiltros): Prisma.EMBARGOWhe
       }
       break
     case 'ACTIVOS_SIN_RETENCION':
-      condiciones.push({ ESTADO: 'ACTIVO' }, { RETENCION_EMBARGO: { none: {} } })
+      condiciones.push(
+        { ESTADO_RETENCION: { NOMBRE: 'ACTIVO' } },
+        { RETENCION_EMBARGO: { none: {} } },
+      )
       break
     case 'PRIMER_MES':
       condiciones.push({ RETENCION_EMBARGO: { some: {} } })
@@ -1101,7 +1056,7 @@ export async function listarEmbargosNoImputacion(): Promise<Embargo[]> {
     const filas = await prisma.eMBARGO.findMany({
       where: {
         BIT_BORRADO: false,
-        ESTADO: 'NO_IMPUTACION',
+        ESTADO_RETENCION: { NOMBRE: 'NO_IMPUTACION' },
       },
       include: includeEmbargo,
       orderBy: [{ FECHA_ALTA: 'asc' }, { ID_EMBARGO: 'asc' }],
@@ -1143,7 +1098,7 @@ export async function listarActivosSinRetenciones(
     const filas = await prisma.eMBARGO.findMany({
       where: {
         BIT_BORRADO: false,
-        ESTADO: 'ACTIVO',
+        ESTADO_RETENCION: { NOMBRE: 'ACTIVO' },
         RETENCION_EMBARGO: { none: {} },
         ...buildFiltroFechaAlta(filtros),
       },
@@ -1168,7 +1123,7 @@ export async function listarEmbargosSaldoCeroNoBaja(): Promise<Embargo[]> {
     const filas = await prisma.eMBARGO.findMany({
       where: {
         BIT_BORRADO: false,
-        ESTADO: { not: 'BAJA' },
+        ESTADO_RETENCION: { NOMBRE: { not: 'BAJA' } },
         SALDO_ACTUAL: { lte: 0 },
       },
       include: includeEmbargo,
@@ -1203,22 +1158,32 @@ export async function contarEmbargosParaInforme(
     const ids = [...new Set(idsAgente.filter((id) => Number.isInteger(id) && id > 0))]
     if (ids.length === 0) return {}
 
-    const filas = await prisma.eMBARGO.groupBy({
-      by: ['ID_AGENTE', 'ESTADO'],
-      where: {
-        ID_AGENTE: { in: ids },
-        BIT_BORRADO: false,
-        ESTADO: { in: ['ACTIVO', 'ESPERA'] },
-      },
-      _count: { _all: true },
-    })
+    const baseWhere = { ID_AGENTE: { in: ids }, BIT_BORRADO: false }
+    const [activos, espera] = await Promise.all([
+      prisma.eMBARGO.groupBy({
+        by: ['ID_AGENTE'],
+        where: { ...baseWhere, ESTADO_RETENCION: { NOMBRE: 'ACTIVO' } },
+        _count: { _all: true },
+      }),
+      prisma.eMBARGO.groupBy({
+        by: ['ID_AGENTE'],
+        where: { ...baseWhere, ESTADO_RETENCION: { NOMBRE: 'ESPERA' } },
+        _count: { _all: true },
+      }),
+    ])
 
     const resultado: Record<number, { activos: number; espera: number }> = {}
-    for (const fila of filas) {
-      const actual = resultado[fila.ID_AGENTE] ?? { activos: 0, espera: 0 }
-      if (fila.ESTADO === 'ACTIVO') actual.activos = fila._count._all
-      if (fila.ESTADO === 'ESPERA') actual.espera = fila._count._all
-      resultado[fila.ID_AGENTE] = actual
+    for (const fila of activos) {
+      resultado[fila.ID_AGENTE] = {
+        activos: fila._count._all,
+        espera: resultado[fila.ID_AGENTE]?.espera ?? 0,
+      }
+    }
+    for (const fila of espera) {
+      resultado[fila.ID_AGENTE] = {
+        activos: resultado[fila.ID_AGENTE]?.activos ?? 0,
+        espera: fila._count._all,
+      }
     }
 
     return resultado
@@ -1241,16 +1206,22 @@ export const actualizarEsperas = conAuditoria(async (): Promise<ActualizacionMas
   try {
     await requireAuthenticatedSession()
     const embargos = await prisma.eMBARGO.findMany({
-      where: { BIT_BORRADO: false, ESTADO: { in: ['ESPERA', 'ACTIVO'] } },
-      include: { RETENCION_EMBARGO: { orderBy: { PERIODO: 'asc' } } },
+      where: {
+        BIT_BORRADO: false,
+        ESTADO_RETENCION: { NOMBRE: { in: ['ESPERA', 'ACTIVO'] } },
+      },
+      include: {
+        ESTADO_RETENCION: { select: { NOMBRE: true } },
+        RETENCION_EMBARGO: { orderBy: { PERIODO: 'asc' } },
+      },
     })
 
     let ajustados = 0
-    const estadosAntes = new Map(embargos.map((embargo) => [embargo.ID_EMBARGO, embargo.ESTADO]))
-    const agentes = new Set<number>()
+    const estadosAntes = new Map(
+      embargos.map((embargo) => [embargo.ID_EMBARGO, embargo.ESTADO_RETENCION.NOMBRE]),
+    )
 
     for (const embargo of embargos) {
-      agentes.add(embargo.ID_AGENTE)
       const saldo = roundMoney(
         embargo.RETENCION_EMBARGO.reduce(
           (acc, item) => acc - montoRetenido(item) + Number(item.DEVOLUCION),
@@ -1260,24 +1231,27 @@ export const actualizarEsperas = conAuditoria(async (): Promise<ActualizacionMas
       const ultimaRetencion = embargo.RETENCION_EMBARGO[embargo.RETENCION_EMBARGO.length - 1]
       if (ultimaRetencion && Number(ultimaRetencion.SALDO) !== saldo) ajustados += 1
 
-      // recalcularSaldos da de baja las deudas saldadas y activa la siguiente espera.
+      // recalcularSaldos da de baja las deudas saldadas. La siguiente espera
+      // no se activa acá: se activa cuando se carga una retención.
       await recalcularSaldos(embargo.ID_EMBARGO)
-    }
-
-    // Si un agente quedó sin embargo activo pero tiene esperas, activar la primera.
-    for (const idAgente of agentes) {
-      await activarSiguienteEmbargoEnEspera(idAgente)
     }
 
     const finales = await prisma.eMBARGO.findMany({
       where: { ID_EMBARGO: { in: [...estadosAntes.keys()] } },
-      select: { ID_EMBARGO: true, ESTADO: true },
+      select: {
+        ID_EMBARGO: true,
+        ESTADO_RETENCION: { select: { NOMBRE: true } },
+      },
     })
     const activados = finales.filter(
-      (item) => estadosAntes.get(item.ID_EMBARGO) === 'ESPERA' && item.ESTADO === 'ACTIVO',
+      (item) =>
+        estadosAntes.get(item.ID_EMBARGO) === 'ESPERA' &&
+        item.ESTADO_RETENCION.NOMBRE === 'ACTIVO',
     ).length
     const cancelados = finales.filter(
-      (item) => estadosAntes.get(item.ID_EMBARGO) !== 'BAJA' && item.ESTADO === 'BAJA',
+      (item) =>
+        estadosAntes.get(item.ID_EMBARGO) !== 'BAJA' &&
+        item.ESTADO_RETENCION.NOMBRE === 'BAJA',
     ).length
 
     return { ok: true, procesados: embargos.length, activados, cancelados, ajustados }
@@ -1309,21 +1283,34 @@ export const imputarPeriodo = conAuditoria(async (periodo: string): Promise<Impu
     const per = periodo.trim()
     if (!validarPeriodo(per)) return { ok: false, error: 'Período inválido (usar aaaa-mm).', creadas: 0, omitidas: 0, importeTotal: 0 }
 
-    const embargos = await prisma.eMBARGO.findMany({
-      where: { BIT_BORRADO: false, ESTADO: 'ACTIVO' },
-      include: { RETENCION_EMBARGO: { orderBy: { PERIODO: 'asc' } } },
+    // Un registro por agente: si tiene activo se imputa ahí; si no, se activa
+    // el embargo más antiguo en espera y se le carga la retención.
+    const filas = await prisma.eMBARGO.findMany({
+      where: {
+        BIT_BORRADO: false,
+        ESTADO_RETENCION: { NOMBRE: { in: ['ACTIVO', 'ESPERA'] } },
+      },
+      select: { ID_AGENTE: true },
+      distinct: ['ID_AGENTE'],
     })
+    const agentes = filas.map((fila) => fila.ID_AGENTE)
 
     let creadas = 0
     let omitidas = 0
     let importeTotal = 0
 
-    for (const embargo of embargos) {
-      const yaExiste = embargo.RETENCION_EMBARGO.some((item) => item.PERIODO === per)
+    for (const idAgente of agentes) {
+      const embargo = await resolverEmbargoParaRetencion(idAgente, session.userId)
+      if (!embargo) {
+        omitidas += 1
+        continue
+      }
+
+      const yaExiste = embargo.retenciones.some((item) => item.PERIODO === per)
       const saldo = roundMoney(
-        embargo.RETENCION_EMBARGO.reduce(
+        embargo.retenciones.reduce(
           (acc, item) => acc - montoRetenido(item) + Number(item.DEVOLUCION),
-          Number(embargo.DEUDA),
+          embargo.deuda,
         ),
       )
       if (yaExiste || saldo <= 0) {
@@ -1331,9 +1318,12 @@ export const imputarPeriodo = conAuditoria(async (periodo: string): Promise<Impu
         continue
       }
 
-      const importeMensual = Number(embargo.IMPORTE_MENSUAL)
-      const porcentaje = Number(embargo.PORCENTAJE ?? 0)
-      const base = importeMensual > 0 ? importeMensual : porcentaje > 0 ? (saldo * porcentaje) / 100 : saldo
+      const base =
+        embargo.importeMensual > 0
+          ? embargo.importeMensual
+          : embargo.porcentaje > 0
+            ? (saldo * embargo.porcentaje) / 100
+            : saldo
       const retencion = roundMoney(Math.min(base, saldo))
       if (retencion <= 0) {
         omitidas += 1
@@ -1342,14 +1332,14 @@ export const imputarPeriodo = conAuditoria(async (periodo: string): Promise<Impu
 
       await prisma.rETENCION_EMBARGO.create({
         data: {
-          ID_EMBARGO: embargo.ID_EMBARGO,
+          ID_EMBARGO: embargo.idEmbargo,
           PERIODO: per,
           RETENCION_MENSUAL: decimal(retencion),
           SALDO: decimal(roundMoney(saldo - retencion)),
           USUARIO_CREACION: session.userId,
         },
       })
-      await recalcularSaldos(embargo.ID_EMBARGO)
+      await recalcularSaldos(embargo.idEmbargo)
       creadas += 1
       importeTotal = roundMoney(importeTotal + retencion)
     }
@@ -1487,61 +1477,6 @@ async function buscarAgentesPorDnis(dnis: string[]) {
   return agentes
 }
 
-async function buscarEmbargosActivos(idsAgente: number[]) {
-  if (idsAgente.length === 0) return []
-  return prisma.eMBARGO.findMany({
-    where: {
-      ID_AGENTE: { in: idsAgente },
-      BIT_BORRADO: false,
-      ESTADO: 'ACTIVO',
-    },
-    select: {
-      ID_EMBARGO: true,
-      ID_AGENTE: true,
-      EXPEDIENTE: true,
-      DEUDA: true,
-    },
-    orderBy: { ID_EMBARGO: 'asc' },
-  })
-}
-
-type EmbargoPlanilla = Awaited<ReturnType<typeof buscarEmbargosActivos>>[number]
-
-function agruparRetencionesPorEmbargo(
-  retenciones: {
-    ID_RETENCION: number
-    ID_EMBARGO: number
-    PERIODO: string
-    RETENCION_MENSUAL: Prisma.Decimal | number | null
-    RETENCION_SUELDO: Prisma.Decimal | number | null
-    RETENCION_REFRIGERIO: Prisma.Decimal | number | null
-    DEVOLUCION: Prisma.Decimal | number
-  }[],
-) {
-  const porEmbargo = new Map<number, typeof retenciones>()
-  for (const retencion of retenciones) {
-    const lista = porEmbargo.get(retencion.ID_EMBARGO) ?? []
-    lista.push(retencion)
-    porEmbargo.set(retencion.ID_EMBARGO, lista)
-  }
-  return porEmbargo
-}
-
-function saldoPrevioEmbargo(
-  embargo: EmbargoPlanilla,
-  periodo: string,
-  retenciones: ReturnType<typeof agruparRetencionesPorEmbargo>,
-): number {
-  const previas = (retenciones.get(embargo.ID_EMBARGO) ?? []).filter((retencion) => retencion.PERIODO < periodo)
-  return roundMoney(
-    previas.reduce(
-      (acc, retencion) => acc - montoRetenido(retencion) + Number(retencion.DEVOLUCION),
-      Number(embargo.DEUDA),
-    ),
-  )
-}
-
-
 /**
  * Confirma la importación: crea o actualiza las retenciones de los embargos
  * activos y marca como No imputación los embargos cancelados que tienen una
@@ -1606,31 +1541,6 @@ export const importarRetencionesPlanilla = conAuditoria(async (
       agentePorDni.set((agente.DNI_AGENTE ?? '').replace(/\D/g, ''), agente)
     }
 
-    const embargos = await buscarEmbargosActivos(
-      agentes.map((agente) => agente.ID_DATOS_PERSONALES_AGENTE_JUBILA),
-    )
-    const embargoPorAgente = new Map<number, EmbargoPlanilla>()
-    for (const embargo of embargos) {
-      if (!embargoPorAgente.has(embargo.ID_AGENTE)) embargoPorAgente.set(embargo.ID_AGENTE, embargo)
-    }
-
-    const idsEmbargo = [...embargoPorAgente.values()].map((embargo) => embargo.ID_EMBARGO)
-    const retenciones = idsEmbargo.length
-      ? await prisma.rETENCION_EMBARGO.findMany({
-          where: { ID_EMBARGO: { in: idsEmbargo } },
-          select: {
-            ID_RETENCION: true,
-            ID_EMBARGO: true,
-            PERIODO: true,
-            RETENCION_MENSUAL: true,
-            RETENCION_SUELDO: true,
-            RETENCION_REFRIGERIO: true,
-            DEVOLUCION: true,
-          },
-        })
-      : []
-    const retencionesPorEmbargo = agruparRetencionesPorEmbargo(retenciones)
-
     let creadas = 0
     let actualizadas = 0
     let omitidas = 0
@@ -1645,15 +1555,27 @@ export const importarRetencionesPlanilla = conAuditoria(async (
         errores.push(`DNI ${item.dni}: agente no encontrado.`)
         continue
       }
-      const embargo = embargoPorAgente.get(agente.ID_DATOS_PERSONALES_AGENTE_JUBILA)
+
+      // Si tiene activo, va al activo; si no, activa el más antiguo en espera.
+      const embargo = await resolverEmbargoParaRetencion(
+        agente.ID_DATOS_PERSONALES_AGENTE_JUBILA,
+        session.userId,
+      )
       if (!embargo) {
         omitidas += 1
-        errores.push(`DNI ${item.dni}: sin embargo activo.`)
+        errores.push(`DNI ${item.dni}: sin embargo activo ni en espera.`)
         continue
       }
 
       const total = roundMoney(item.retencionSueldo + item.retencionRefrigerio)
-      const saldoPrevio = saldoPrevioEmbargo(embargo, per, retencionesPorEmbargo)
+      const saldoPrevio = roundMoney(
+        embargo.retenciones
+          .filter((retencion) => retencion.PERIODO < per)
+          .reduce(
+            (acc, retencion) => acc - montoRetenido(retencion) + Number(retencion.DEVOLUCION),
+            embargo.deuda,
+          ),
+      )
       if (total > saldoPrevio) {
         omitidas += 1
         errores.push(
@@ -1662,9 +1584,7 @@ export const importarRetencionesPlanilla = conAuditoria(async (
         continue
       }
 
-      const existente = (retencionesPorEmbargo.get(embargo.ID_EMBARGO) ?? []).find(
-        (retencion) => retencion.PERIODO === per,
-      )
+      const existente = embargo.retenciones.find((retencion) => retencion.PERIODO === per)
       const saldo = roundMoney(saldoPrevio - total)
 
       try {
@@ -1683,7 +1603,7 @@ export const importarRetencionesPlanilla = conAuditoria(async (
         } else {
           await prisma.rETENCION_EMBARGO.create({
             data: {
-              ID_EMBARGO: embargo.ID_EMBARGO,
+              ID_EMBARGO: embargo.idEmbargo,
               PERIODO: per,
               RETENCION_SUELDO: decimal(item.retencionSueldo),
               RETENCION_REFRIGERIO: decimal(item.retencionRefrigerio),
@@ -1697,29 +1617,8 @@ export const importarRetencionesPlanilla = conAuditoria(async (
           creadas += 1
         }
 
-        // Mantener el estado del embargo al día (deuda saldada / siguiente espera).
-        embargosTocados.add(embargo.ID_EMBARGO)
+        embargosTocados.add(embargo.idEmbargo)
         importe = roundMoney(importe + total)
-
-        // Actualizar los saldos en memoria para la próxima fila del mismo mes.
-        const lista = retencionesPorEmbargo.get(embargo.ID_EMBARGO) ?? []
-        if (existente) {
-          existente.RETENCION_MENSUAL = decimal(total)
-          existente.RETENCION_SUELDO = decimal(item.retencionSueldo)
-          existente.RETENCION_REFRIGERIO = decimal(item.retencionRefrigerio)
-          existente.DEVOLUCION = decimal(0)
-        } else {
-          lista.push({
-            ID_RETENCION: 0,
-            ID_EMBARGO: embargo.ID_EMBARGO,
-            PERIODO: per,
-            RETENCION_MENSUAL: decimal(total),
-            RETENCION_SUELDO: decimal(item.retencionSueldo),
-            RETENCION_REFRIGERIO: decimal(item.retencionRefrigerio),
-            DEVOLUCION: decimal(0),
-          })
-        }
-        retencionesPorEmbargo.set(embargo.ID_EMBARGO, lista)
       } catch (error) {
         logServerError('[importarRetencionesPlanilla] Error al guardar:', error)
         omitidas += 1
@@ -1739,17 +1638,33 @@ export const importarRetencionesPlanilla = conAuditoria(async (
         where: {
           ID_EMBARGO: { in: idsNoImputacion },
           BIT_BORRADO: false,
-          ESTADO: { in: ['CANCELADO', 'NO_IMPUTACION'] },
+          ESTADO_RETENCION: { NOMBRE: { in: ['CANCELADO', 'NO_IMPUTACION'] } },
         },
-        select: { ID_EMBARGO: true, ESTADO: true },
+        select: {
+          ID_EMBARGO: true,
+          ID_AGENTE: true,
+          ESTADO_RETENCION: { select: { NOMBRE: true } },
+        },
       })
       for (const embargo of embargosNoImputacion) {
+        // Si el agente ya tiene un activo o una espera, no corresponde marcar
+        // No imputación: la cuota se aplica a ese embargo.
+        const abierto = await prisma.eMBARGO.findFirst({
+          where: {
+            ID_AGENTE: embargo.ID_AGENTE,
+            BIT_BORRADO: false,
+            ESTADO_RETENCION: { NOMBRE: { in: ['ACTIVO', 'ESPERA'] } },
+          },
+          select: { ID_EMBARGO: true },
+        })
+        if (abierto) continue
+
         marcadosNoImputacion += 1
-        if (embargo.ESTADO === 'NO_IMPUTACION') continue
+        if (embargo.ESTADO_RETENCION.NOMBRE === 'NO_IMPUTACION') continue
         await prisma.eMBARGO.update({
           where: { ID_EMBARGO: embargo.ID_EMBARGO },
           data: {
-            ESTADO: 'NO_IMPUTACION',
+            ESTADO_RETENCION: { connect: { NOMBRE: 'NO_IMPUTACION' } },
             FECHA_ULTIMA_MODIFICACION: new Date(),
             USUARIO_ULTIMA_MODIFICACION: session.userId,
           },
@@ -1849,7 +1764,11 @@ export interface LiquidacionVismaResult {
 
 /**
  * Genera el Excel de interfaz para VISMA con el saldo pendiente actual de cada
- * embargo activo: deuda original menos todas las retenciones ya registradas.
+ * agente: deuda original menos todas las retenciones ya registradas.
+ *
+ * Si el agente tiene embargos ACTIVO, se incluyen esos. Si no tiene ninguno
+ * activo, se incluye su embargo en ESPERA más antiguo con saldo pendiente, que
+ * es el mismo que se activará cuando se cargue la retención.
  *
  * El saldo siempre es el de hoy; el mes recibido solo define la fecha del
  * archivo (día 1 del mes a liquidar) y su nombre.
@@ -1869,8 +1788,12 @@ export async function exportarLiquidacionVisma(periodoLiquidacion?: string): Pro
     let omitidos = 0
 
     const embargos = await prisma.eMBARGO.findMany({
-      where: { BIT_BORRADO: false, ESTADO: 'ACTIVO' },
+      where: {
+        BIT_BORRADO: false,
+        ESTADO_RETENCION: { NOMBRE: { in: ['ACTIVO', 'ESPERA'] } },
+      },
       include: {
+        ESTADO_RETENCION: { select: { NOMBRE: true } },
         DATOS_PERSONALES_AGENTE_JUBILA: {
           select: { DNI_AGENTE: true },
         },
@@ -1881,14 +1804,44 @@ export async function exportarLiquidacionVisma(periodoLiquidacion?: string): Pro
       },
     })
 
-    for (const embargo of embargos) {
-      const legajo = (embargo.DATOS_PERSONALES_AGENTE_JUBILA.DNI_AGENTE ?? '').replace(/\D/g, '')
-      const saldo = roundMoney(
+    const saldoDe = (embargo: (typeof embargos)[number]) =>
+      roundMoney(
         embargo.RETENCION_EMBARGO.reduce(
           (acc, retencion) => acc - montoRetenido(retencion) + Number(retencion.DEVOLUCION),
           Number(embargo.DEUDA),
         ),
       )
+
+    // Un agente puede tener varios embargos. Regla: si tiene ACTIVO se
+    // descuentan los activos; si no, se descuenta la ESPERA más antigua con
+    // saldo pendiente (la misma que se activará al cargar la retención).
+    const porAgente = new Map<number, typeof embargos>()
+    for (const embargo of embargos) {
+      const lista = porAgente.get(embargo.ID_AGENTE)
+      if (lista) lista.push(embargo)
+      else porAgente.set(embargo.ID_AGENTE, [embargo])
+    }
+
+    const seleccionados: typeof embargos = []
+    for (const lista of porAgente.values()) {
+      const activos = lista.filter((item) => item.ESTADO_RETENCION.NOMBRE === 'ACTIVO')
+      if (activos.length > 0) {
+        seleccionados.push(...activos)
+        continue
+      }
+      const espera = lista
+        .filter((item) => item.ESTADO_RETENCION.NOMBRE === 'ESPERA')
+        .sort(
+          (a, b) =>
+            a.FECHA_ALTA.getTime() - b.FECHA_ALTA.getTime() || a.ID_EMBARGO - b.ID_EMBARGO,
+        )
+        .find((item) => saldoDe(item) > 0)
+      if (espera) seleccionados.push(espera)
+    }
+
+    for (const embargo of seleccionados) {
+      const legajo = (embargo.DATOS_PERSONALES_AGENTE_JUBILA.DNI_AGENTE ?? '').replace(/\D/g, '')
+      const saldo = saldoDe(embargo)
       if (!legajo || saldo <= 0) {
         omitidos += 1
         continue
@@ -1918,7 +1871,7 @@ export async function exportarLiquidacionVisma(periodoLiquidacion?: string): Pro
     if (filasFinales.length === 0) {
       return {
         ok: false,
-        error: 'No hay embargos activos con saldo pendiente para generar la interfaz de VISMA.',
+        error: 'No hay embargos activos ni en espera con saldo pendiente para generar la interfaz de VISMA.',
       }
     }
 
@@ -1944,7 +1897,7 @@ export async function exportarActivos(): Promise<{ ok: boolean; error?: string; 
   try {
     await requireAuthenticatedSession()
     const filas = await prisma.eMBARGO.findMany({
-      where: { BIT_BORRADO: false, ESTADO: 'ACTIVO' },
+      where: { BIT_BORRADO: false, ESTADO_RETENCION: { NOMBRE: 'ACTIVO' } },
       include: includeEmbargo,
       orderBy: { DATOS_PERSONALES_AGENTE_JUBILA: { APELLIDO_AGENTE: 'asc' } },
     })
@@ -2152,7 +2105,7 @@ export const restaurarBackup = conAuditoria(async (payload: string): Promise<Res
       }
 
       const dataEmbargo = {
-        ESTADO: validarEstado(raw.estado) ?? 'ESPERA',
+        ESTADO_RETENCION: { connect: { NOMBRE: validarEstado(raw.estado) ?? 'ESPERA' } },
         AUTOS: raw.autos?.trim() || null,
         EXPEDIENTE: raw.expediente?.trim() || null,
         FECHA_EXPEDIENTE: raw.fechaExpediente ? parseDate(raw.fechaExpediente) : null,
@@ -2173,7 +2126,11 @@ export const restaurarBackup = conAuditoria(async (payload: string): Promise<Res
       try {
         const creado = await prisma.eMBARGO.create({
           data: {
-            ID_AGENTE: agente.ID_DATOS_PERSONALES_AGENTE_JUBILA,
+            DATOS_PERSONALES_AGENTE_JUBILA: {
+              connect: {
+                ID_DATOS_PERSONALES_AGENTE_JUBILA: agente.ID_DATOS_PERSONALES_AGENTE_JUBILA,
+              },
+            },
             ...dataEmbargo,
             FECHA_ALTA: raw.fechaAlta ? parseDate(raw.fechaAlta) ?? new Date() : new Date(),
             USUARIO_CREACION: session.userId,

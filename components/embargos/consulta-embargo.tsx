@@ -22,7 +22,7 @@ interface ConsultaEmbargoProps {
   onClose: () => void
 }
 
-type Alcance = 'SELECCIONADO' | 'ACTIVO_ESPERA' | 'TODOS'
+type Alcance = 'SELECCIONADO' | 'ACTIVO_ESPERA' | 'TODOS' | 'RANGO_ANIOS'
 
 interface DatosEmbargo {
   embargo: Embargo
@@ -74,6 +74,11 @@ function promedioMensual(retenciones: RetencionEmbargo[]): number {
   return roundMoney(total / retenciones.length)
 }
 
+function anioDeFecha(value: string): number | null {
+  const match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(value.trim())
+  return match ? Number(match[3]) : null
+}
+
 const styles = StyleSheet.create({
   page: {
     paddingTop: 24,
@@ -120,6 +125,13 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     color: '#172554',
     marginTop: 4,
+  },
+  rangeText: {
+    fontSize: 9,
+    color: '#64748b',
+    textAlign: 'center',
+    marginTop: 3,
+    marginBottom: 2,
   },
   line: {
     borderBottomWidth: 2.5,
@@ -428,7 +440,15 @@ function TablaRetenciones({ retenciones }: { retenciones: RetencionEmbargo[] }) 
   )
 }
 
-function ReportePdf({ agente, datos }: { agente: Empleado; datos: DatosEmbargo[] }) {
+function ReportePdf({
+  agente,
+  datos,
+  rangoAnios,
+}: {
+  agente: Empleado
+  datos: DatosEmbargo[]
+  rangoAnios?: { desde: number; hasta: number }
+}) {
   return (
     <Document>
       <Page size="A4" style={styles.page}>
@@ -444,6 +464,11 @@ function ReportePdf({ agente, datos }: { agente: Empleado; datos: DatosEmbargo[]
         </View>
 
         <Text style={styles.title}>Consulta de Embargos por Agente</Text>
+        {rangoAnios && (
+          <Text style={styles.rangeText}>
+            Embargos con fecha de alta entre {rangoAnios.desde} y {rangoAnios.hasta}
+          </Text>
+        )}
         <View style={styles.line} />
 
         <View style={styles.agentCard}>
@@ -513,6 +538,8 @@ function ReportePdf({ agente, datos }: { agente: Empleado; datos: DatosEmbargo[]
 export default function ConsultaEmbargo({ open, agente, embargos, selected, onClose }: ConsultaEmbargoProps) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [anioDesde, setAnioDesde] = useState('')
+  const [anioHasta, setAnioHasta] = useState('')
 
   if (!open) return null
 
@@ -523,16 +550,45 @@ export default function ConsultaEmbargo({ open, agente, embargos, selected, onCl
     if (alcance === 'ACTIVO_ESPERA' && activosEspera.length === 0) return
     if (alcance === 'TODOS' && embargos.length === 0) return
 
-    setLoading(true)
-    setError(null)
-    try {
-      const lista =
+    let rangoAnios: { desde: number; hasta: number } | undefined
+    let lista: Embargo[]
+
+    if (alcance === 'RANGO_ANIOS') {
+      if (!/^\d{4}$/.test(anioDesde) || !/^\d{4}$/.test(anioHasta)) {
+        setError('Ingresá el año desde y hasta con 4 dígitos.')
+        return
+      }
+      const desde = Number(anioDesde)
+      const hasta = Number(anioHasta)
+      if (desde > hasta) {
+        setError('El año desde no puede ser mayor que el año hasta.')
+        return
+      }
+      if (desde < 1900 || hasta > 2100) {
+        setError('Ingresá años entre 1900 y 2100.')
+        return
+      }
+      lista = embargos.filter((embargo) => {
+        const anio = anioDeFecha(embargo.fechaAlta)
+        return anio != null && anio >= desde && anio <= hasta
+      })
+      if (lista.length === 0) {
+        setError(`No hay embargos con fecha de alta entre ${desde} y ${hasta}.`)
+        return
+      }
+      rangoAnios = { desde, hasta }
+    } else {
+      lista =
         alcance === 'SELECCIONADO' && selected
           ? [selected]
           : alcance === 'ACTIVO_ESPERA'
             ? activosEspera
             : embargos
+    }
 
+    setLoading(true)
+    setError(null)
+    try {
       const datos = await Promise.all(
         lista.map(async (embargo) => ({
           embargo,
@@ -541,8 +597,16 @@ export default function ConsultaEmbargo({ open, agente, embargos, selected, onCl
       )
 
       const sufijo =
-        alcance === 'SELECCIONADO' ? 'seleccionado' : alcance === 'ACTIVO_ESPERA' ? 'activos-espera' : 'todos'
-      const blob = await pdf(<ReportePdf agente={agente} datos={datos} />).toBlob()
+        alcance === 'SELECCIONADO'
+          ? 'seleccionado'
+          : alcance === 'ACTIVO_ESPERA'
+            ? 'activos-espera'
+            : alcance === 'RANGO_ANIOS'
+              ? `rango-${rangoAnios!.desde}-${rangoAnios!.hasta}`
+              : 'todos'
+      const blob = await pdf(
+        <ReportePdf agente={agente} datos={datos} rangoAnios={rangoAnios} />,
+      ).toBlob()
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
@@ -629,6 +693,58 @@ export default function ConsultaEmbargo({ open, agente, embargos, selected, onCl
               </span>
             </span>
           </button>
+
+          <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3">
+            <p className="flex items-center gap-1.5 text-xs font-semibold text-[#1e3a8a]">
+              <FileText className="h-4 w-4 flex-shrink-0" />
+              Por rango de año
+            </p>
+            <p className="mt-0.5 text-[10px] text-blue-700/70">
+              Embargos con fecha de alta dentro del rango.
+            </p>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <label className="flex flex-col gap-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                Año desde
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  maxLength={4}
+                  value={anioDesde}
+                  onChange={(event) => {
+                    setAnioDesde(event.target.value.replace(/\D/g, '').slice(0, 4))
+                    setError(null)
+                  }}
+                  placeholder="2020"
+                  className="rounded-md border border-blue-200 bg-white px-2 py-1.5 text-xs font-normal normal-case tracking-normal text-slate-800 placeholder:text-slate-300 focus:border-[#1e3a8a] focus:outline-none focus:ring-2 focus:ring-blue-200"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                Año hasta
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  maxLength={4}
+                  value={anioHasta}
+                  onChange={(event) => {
+                    setAnioHasta(event.target.value.replace(/\D/g, '').slice(0, 4))
+                    setError(null)
+                  }}
+                  placeholder="2026"
+                  className="rounded-md border border-blue-200 bg-white px-2 py-1.5 text-xs font-normal normal-case tracking-normal text-slate-800 placeholder:text-slate-300 focus:border-[#1e3a8a] focus:outline-none focus:ring-2 focus:ring-blue-200"
+                />
+              </label>
+            </div>
+            <button
+              type="button"
+              onClick={() => void consultar('RANGO_ANIOS')}
+              disabled={loading || !anioDesde || !anioHasta}
+              className="mt-2 w-full rounded-lg bg-[#1e3a8a] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#172554] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Consultar rango
+            </button>
+          </div>
 
           {error && (
             <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] font-semibold text-rose-700">
