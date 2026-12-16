@@ -7,6 +7,8 @@
  * el operador lo complete después de revisar la vista previa del PDF.
  */
 
+import { normalizarCuenta } from '@/lib/cuenta'
+
 export interface DatosOficio {
   /** N° de expediente judicial (SAC). Es el dato principal del oficio. */
   expediente: string
@@ -20,8 +22,10 @@ export interface DatosOficio {
   nombreOficio: string
   /** Monto total del embargo. */
   monto: number
-  /** N° de cuenta judicial. */
+  /** N° de cuenta judicial, normalizado al formato 000000/0. */
   cuenta: string
+  /** CBU detectado en el oficio (22 dígitos). */
+  cbu: string
   /** Sucursal bancaria. */
   sucursal: string
   /** Juzgado / organismo interviniente. */
@@ -36,6 +40,8 @@ export interface DatosOficio {
   numeroOficio: string
   /** Tipo de proceso detectado en la carátula (referencia). */
   tipoProceso: string
+  /** true si el PDF es un pedido de informe y no un oficio de embargo. */
+  esPedidoInforme: boolean
   /** Datos que no se pudieron detectar y requieren revisión manual. */
   advertencias: string[]
 }
@@ -312,17 +318,58 @@ function extractMonto(text: string): number {
  * barra es la sucursal y el posterior es la cuenta real.
  */
 const CUENTA_PAR = /(?:CUENTA(?:\s+JUDICIAL)?(?:\s+(?:ACTIVA|A\s+LA\s+VISTA|ABIERTA|N[°º]\.?|N[ÚU]MERO))?[^0-9]{0,55})(\d{2,6})\s*\/\s*(\d{4,12})/i
+const CUENTA_FORMATO = /(?:CUENTA(?:\s+JUDICIAL)?(?:\s+(?:ACTIVA|A\s+LA\s+VISTA|ABIERTA|N[°º]\.?|N[ÚU]MERO))?[^0-9]{0,55})(\d{1,6})\s*\/\s*(\d{1,2})(?!\d)/i
 
 function extractCuenta(text: string): string {
   const par = text.match(CUENTA_PAR)
-  if (par) return par[2]
+  if (par) return normalizarCuenta(par[2])
+
+  const formato = text.match(CUENTA_FORMATO)
+  if (formato) return normalizarCuenta(`${formato[1]}/${formato[2]}`)
 
   const match = text.match(
     /(?:CUENTA(?:\s+JUDICIAL)?(?:\s+(?:ACTIVA|A\s+LA\s+VISTA|ABIERTA|N[°º]\.?|N[ÚU]MERO))?[^0-9]{0,25})(\d{5,12})\b/i,
   )
-  if (match) return match[1]
+  if (match) return normalizarCuenta(match[1])
 
   return ''
+}
+
+function extractCbu(text: string): string {
+  const exact = text.match(
+    /\bC\.?\s*B\.?\s*U\.?\s*(?:N[°º]\.?|N[ÚU]MERO|:)?\s*((?:\d[\s.-]?){22})/i,
+  )
+  if (exact) {
+    const digits = onlyDigits(exact[1])
+    if (digits.length === 22) return digits
+  }
+
+  const loose = text.match(
+    /\bC\.?\s*B\.?\s*U\.?\s*(?:N[°º]\.?|N[ÚU]MERO|:)?\s*(\d[\d\s.-]{9,34})/i,
+  )
+  if (loose) {
+    const digits = onlyDigits(loose[1])
+    if (digits.length >= 22) return digits.slice(0, 22)
+  }
+
+  return ''
+}
+
+function esPedidoDeInforme(text: string, fileName: string, monto: number): boolean {
+  const patterns = [
+    /PEDIDO\s+DE\s+INFORME/i,
+    /SOLICIT(?:A|AN|E|AR)\s+(?:QUE\s+)?(?:SE\s+)?INFORME/i,
+    /SE\s+SOLICITA\s+INFORME/i,
+    /INFORME\s+(?:EL\s+)?(?:ESTADO|SITUACI[ÓO]N)\s+DE/i,
+    /INFORME\s+SOBRE\s+(?:LOS\s+)?(?:EMBARGOS|LA\s+EXISTENCIA)/i,
+    /INFORME\s+SI\s+(?:EXISTEN?|SE\s+ENCUENTRA)/i,
+    /ESTADO\s+DE\s+(?:LOS\s+)?EMBARGOS?/i,
+    /CANTIDAD\s+DE\s+EMBARGOS?/i,
+    /CU[ÁA]NTOS?\s+EMBARGOS?/i,
+    /EMBARGOS?\s+EN\s+ESPERA/i,
+  ]
+  if (patterns.some((pattern) => pattern.test(text))) return true
+  return /informe/i.test(fileName) && monto === 0
 }
 
 function extractSucursal(text: string): string {
@@ -550,8 +597,17 @@ function extractFecha(text: string): string {
 }
 
 function extractOficio(text: string, fileName: string): string {
-  const match = text.match(/N[úu]mero\s+de\s+oficio\s*:\s*(\d{5,15})/i)
-  if (match) return match[1]
+  const patterns = [
+    /N[úu]mero\s+de\s+oficio\s*(?:N[°º]\.?|:)?\s*([0-9A-Za-z][0-9A-Za-z/.-]{1,40})/i,
+    /\bOFICIO(?:\s+JUDICIAL)?\s*(?:N[°º]\.?|N[ÚU]MERO|NRO\.?|:)\s*([0-9A-Za-z][0-9A-Za-z/.-]{1,40})/i,
+    /N[°º]\s*de\s*Oficio\s*:?\s*([0-9A-Za-z][0-9A-Za-z/.-]{1,40})/i,
+  ]
+  for (const pattern of patterns) {
+    const match = text.match(pattern)
+    if (!match) continue
+    const value = cleanSpaces(match[1]).replace(/[.,;]+$/, '')
+    if (value) return value
+  }
   return fileName.match(/(\d{6,15})/)?.[1] ?? ''
 }
 
@@ -582,6 +638,7 @@ export function parseOficio(rawText: string, fileName = ''): DatosOficio {
   }
   const monto = extractMonto(flat)
   const cuenta = extractCuenta(flat)
+  const cbu = extractCbu(flat)
   const sucursal = extractSucursal(flat)
   const juez = extractTribunal(flat)
   const juezNombre = extractJuezNombre(text) || extractUltimoFirmante(text)
@@ -590,13 +647,17 @@ export function parseOficio(rawText: string, fileName = ''): DatosOficio {
   const numeroOficio = extractOficio(flat, fileName)
   const tipoProceso = extractTipoProceso(autos)
   const nombreOficio = extractNombreOficio(flat)
+  const esPedidoInforme = esPedidoDeInforme(flat, fileName, monto)
 
   const advertencias: string[] = []
-  if (!expediente) advertencias.push('No se pudo detectar el N° de expediente judicial.')
-  if (!autos) advertencias.push('No se pudo detectar la carátula (autos).')
+  if (!esPedidoInforme) {
+    if (!expediente) advertencias.push('No se pudo detectar el N° de expediente judicial.')
+    if (!autos) advertencias.push('No se pudo detectar la carátula (autos).')
+    if (!monto) advertencias.push('No se pudo detectar el monto del embargo.')
+    if (!cuenta) advertencias.push('No se pudo detectar el N° de cuenta judicial.')
+    if (!cbu) advertencias.push('No se pudo detectar el CBU.')
+  }
   if (!dni) advertencias.push('No se pudo detectar el DNI.')
-  if (!monto) advertencias.push('No se pudo detectar el monto del embargo.')
-  if (!cuenta) advertencias.push('No se pudo detectar el N° de cuenta judicial.')
 
   return {
     expediente,
@@ -606,6 +667,7 @@ export function parseOficio(rawText: string, fileName = ''): DatosOficio {
     nombreOficio,
     monto,
     cuenta,
+    cbu,
     sucursal,
     juez,
     juezNombre,
@@ -613,6 +675,7 @@ export function parseOficio(rawText: string, fileName = ''): DatosOficio {
     fechaExpediente,
     numeroOficio,
     tipoProceso,
+    esPedidoInforme,
     advertencias,
   }
 }

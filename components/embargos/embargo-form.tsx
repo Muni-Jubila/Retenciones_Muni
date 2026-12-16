@@ -12,6 +12,7 @@ import {
   type EmbargoInput,
 } from '@/lib/embargos'
 import type { Empleado } from '@/lib/empleados'
+import { formatearCuentaInput } from '@/lib/cuenta'
 import { formatDate, formatLetrasSinNumeros, getDateValidationError } from '@/lib/format-utils'
 import { Banner, MoneyField, SelectField, TextField } from '@/components/embargos/ui'
 
@@ -40,7 +41,9 @@ function fromEmbargo(
     expediente: (initial?.expediente ?? '').replace(/\D/g, ''),
     expedienteRetenciones: initial?.expedienteRetenciones ?? '',
     fechaExpediente: initial?.fechaExpediente ?? '',
-    cuenta: (initial?.cuenta ?? '').replace(/\D/g, '').slice(0, 8),
+    cuenta: formatearCuentaInput(initial?.cuenta ?? ''),
+    cbu: initial?.cbu ?? '',
+    numeroOficio: initial?.numeroOficio ?? '',
     sucursal: initial?.sucursal ?? '',
     juez: initial?.juez ?? '',
     instancia: initial?.instancia ?? '',
@@ -60,7 +63,9 @@ function fromEmbargo(
     ...base,
     ...prefill,
     expediente: (prefill.expediente ?? base.expediente).replace(/\D/g, ''),
-    cuenta: (prefill.cuenta ?? base.cuenta).replace(/\D/g, '').slice(0, 8),
+    cuenta: formatearCuentaInput(prefill.cuenta ?? base.cuenta),
+    cbu: prefill.cbu ?? base.cbu,
+    numeroOficio: prefill.numeroOficio ?? base.numeroOficio,
     juez: prefill.juez ?? base.juez,
     secretaria: prefill.secretaria ?? base.secretaria,
     expedienteRetenciones: prefill.expedienteRetenciones ?? base.expedienteRetenciones,
@@ -138,8 +143,14 @@ export default function EmbargoForm({
     }
     const fechaError = getDateValidationError(form.fechaExpediente, true)
     if (fechaError) next.fechaExpediente = fechaError
-    if (form.cuenta.trim() && !/^\d{1,8}$/.test(form.cuenta.trim())) {
-      next.cuenta = 'Solo números, máximo 8 dígitos.'
+    if (form.cuenta.trim() && !/^\d{6}\/\d$/.test(form.cuenta.trim())) {
+      next.cuenta = 'Usá el formato 000000/0 (8 caracteres).'
+    }
+    if (form.cbu.trim() && !/^\d{22}$/.test(form.cbu.trim())) {
+      next.cbu = 'El CBU debe contener 22 dígitos.'
+    }
+    if (form.numeroOficio.trim().length > 50) {
+      next.numeroOficio = 'Máximo 50 caracteres.'
     }
     if (/\d/.test(form.secretaria)) next.secretaria = 'El Juez no puede contener números.'
     const deuda = parseMoneyInput(form.deuda)
@@ -294,11 +305,29 @@ export default function EmbargoForm({
             <TextField
               label="Cuenta N°"
               value={form.cuenta}
-              onChange={(value) => update('cuenta', value.replace(/\D/g, '').slice(0, 8))}
-              placeholder="15367884"
+              onChange={(value) => update('cuenta', formatearCuentaInput(value))}
+              placeholder="000000/0"
               maxLength={8}
-              hint="Solo números, hasta 8 dígitos."
+              hint="Formato 000000/0 (6 dígitos, barra y 1 dígito)."
               error={errorDe('cuenta')}
+            />
+            <TextField
+              label="CBU"
+              value={form.cbu}
+              onChange={(value) => update('cbu', value.replace(/\D/g, '').slice(0, 22))}
+              placeholder="22 dígitos"
+              maxLength={22}
+              hint="CBU de 22 dígitos (opcional)."
+              error={errorDe('cbu')}
+            />
+            <TextField
+              label="N° de oficio"
+              value={form.numeroOficio}
+              onChange={(value) => update('numeroOficio', value)}
+              placeholder="Ej: 145786883"
+              maxLength={50}
+              hint="N° de oficio judicial (referencia)."
+              error={errorDe('numeroOficio')}
             />
             <TextField
               label="Juzgado"
