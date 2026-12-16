@@ -387,6 +387,14 @@ export async function obtenerFichaAgente(idAgente: number): Promise<FichaAgenteD
   }
 }
 
+/** Próximo correlativo de expediente de retenciones (máximo + 1). */
+async function proximoNroExpedienteRetenciones(): Promise<number> {
+  const maximo = await prisma.eMBARGO.aggregate({
+    _max: { NRO_EXPEDIENTE_RETENCIONES: true },
+  })
+  return (maximo._max.NRO_EXPEDIENTE_RETENCIONES ?? 0) + 1
+}
+
 export const crearEmbargo = conAuditoria(async (input: EmbargoInput): Promise<EmbargoActionResult> => {
   try {
     const session = await requireAuthenticatedSession()
@@ -426,9 +434,10 @@ export const crearEmbargo = conAuditoria(async (input: EmbargoInput): Promise<Em
         field: 'expedienteRetenciones',
       }
     }
-    if (nroRetenciones) {
+    const nroFinal = nroRetenciones ?? (await proximoNroExpedienteRetenciones())
+    if (nroFinal) {
       const duplicadoNro = await prisma.eMBARGO.findFirst({
-        where: { NRO_EXPEDIENTE_RETENCIONES: nroRetenciones },
+        where: { NRO_EXPEDIENTE_RETENCIONES: nroFinal },
         select: { ID_EMBARGO: true },
       })
       if (duplicadoNro) {
@@ -451,7 +460,7 @@ export const crearEmbargo = conAuditoria(async (input: EmbargoInput): Promise<Em
         ...buildEmbargoData(input),
         SALDO_ACTUAL: decimal(parseMoneyInput(input.deuda)),
         ESTADO_RETENCION: { connect: { NOMBRE: estadoNuevo } },
-        ...(nroRetenciones ? { NRO_EXPEDIENTE_RETENCIONES: nroRetenciones } : {}),
+        NRO_EXPEDIENTE_RETENCIONES: nroFinal,
         FECHA_ALTA: new Date(),
         FECHA_BAJA: null,
         MOTIVO_BAJA: null,
