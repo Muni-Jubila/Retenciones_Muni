@@ -101,6 +101,15 @@ export function parseExpedienteRetenciones(value: string | number | null | undef
   return parsed
 }
 
+/** Normaliza un N° de oficio para compararlo (sin espacios ni signos, sin ceros iniciales). */
+export function normalizarNumeroOficio(value: string | null | undefined): string {
+  return String(value ?? '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^0-9A-Z]/g, '')
+    .replace(/^0+/, '')
+}
+
 export interface Embargo {
   id: number
   idAgente: number
@@ -113,7 +122,12 @@ export interface Embargo {
   /** N° interno de retenciones, formato 000.000/00. */
   expedienteRetenciones: string
   fechaExpediente: string
+  /** Cuenta judicial, formato 000000/0. */
   cuenta: string
+  /** CBU informado en el oficio (22 dígitos). */
+  cbu: string
+  /** N° de oficio judicial (referencia del oficio). */
+  numeroOficio: string
   sucursal: string
   juez: string
   instancia: string
@@ -169,7 +183,12 @@ export interface EmbargoInput {
   /** N° interno de retenciones editable; se guarda como entero. */
   expedienteRetenciones: string
   fechaExpediente: string
+  /** Cuenta judicial, formato 000000/0. */
   cuenta: string
+  /** CBU informado en el oficio (22 dígitos). */
+  cbu: string
+  /** N° de oficio judicial (referencia del oficio). */
+  numeroOficio: string
   sucursal: string
   juez: string
   instancia: string

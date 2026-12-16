@@ -274,6 +274,23 @@ export default function ImportarOficio({ onImport, onBuscarAgente, onQuitar }: I
 
           {datos && (
             <>
+              {datos.esPedidoInforme && (
+                <div className="rounded-lg border border-violet-200 bg-violet-50 p-3">
+                  <div className="flex items-start gap-2">
+                    <FileText className="mt-0.5 h-4 w-4 flex-shrink-0 text-violet-600" />
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-wide text-violet-700">
+                        Pedido de informe
+                      </p>
+                      <p className="text-[11px] leading-relaxed text-violet-800">
+                        Este PDF fue detectado como un pedido de informe, no como un oficio de embargo. No se
+                        carga como embargo nuevo.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {agente ? (
                 <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3">
                   <div className="flex items-start gap-2">
@@ -290,14 +307,16 @@ export default function ImportarOficio({ onImport, onBuscarAgente, onQuitar }: I
                       </p>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={importar}
-                    className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#1e3a8a] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#172554]"
-                  >
-                    <UserRoundSearch className="h-3.5 w-3.5" />
-                    Cargar embargo con estos datos
-                  </button>
+                  {!datos.esPedidoInforme && (
+                    <button
+                      type="button"
+                      onClick={importar}
+                      className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#1e3a8a] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#172554]"
+                    >
+                      <UserRoundSearch className="h-3.5 w-3.5" />
+                      Cargar embargo con estos datos
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
@@ -343,8 +362,9 @@ export default function ImportarOficio({ onImport, onBuscarAgente, onQuitar }: I
                   />
                   <DatoOficio label="Sucursal" value={datos.sucursal} missing={!datos.sucursal} />
                   <DatoOficio label="Cuenta N°" value={datos.cuenta} mono missing={!datos.cuenta} />
+                  <DatoOficio label="CBU" value={datos.cbu} mono missing={!datos.cbu} />
                   <DatoOficio label="Fecha" value={datos.fechaExpediente} mono missing={!datos.fechaExpediente} />
-                  <DatoOficio label="N° de oficio (referencia)" value={datos.numeroOficio} mono />
+                  <DatoOficio label="N° de oficio" value={datos.numeroOficio} mono missing={!datos.numeroOficio} />
                   <DatoOficio label="Juzgado" value={datos.juez} full missing={!datos.juez} />
                   <DatoOficio label="Juez" value={datos.juezNombre} full missing={!datos.juezNombre} />
                   <DatoOficio label="Autos" value={datos.autos} full missing={!datos.autos} />

@@ -19,7 +19,14 @@ import {
 import { analizarOficioJudicial, type EmbargoExistenteOficio } from '@/app/actions/oficios'
 import { crearEmbargo, listarEmbargosDeAgente } from '@/app/actions/embargos'
 import { buscarEmpleados } from '@/app/actions/empleados'
-import { formatMoney, getEstadoConfig, moneyToInput, parseMoneyInput } from '@/lib/embargos'
+import {
+  formatMoney,
+  getEstadoConfig,
+  moneyToInput,
+  normalizarNumeroOficio,
+  parseMoneyInput,
+} from '@/lib/embargos'
+import { formatearCuentaInput } from '@/lib/cuenta'
 import { oficioToEmbargoInput } from '@/lib/oficio-embargo'
 import { subirArchivoEnPartes } from '@/lib/subir-archivo-cliente'
 import type { DatosOficio } from '@/lib/oficio-parser'
@@ -32,6 +39,8 @@ type EstadoVisual =
   | 'analizando'
   | 'incompleto'
   | 'duplicado'
+  | 'oficio-repetido'
+  | 'informe'
   | 'pendiente'
   | 'revisado'
   | 'creando'
@@ -48,6 +57,7 @@ interface OficioItem {
   datos?: DatosOficio
   agente?: Empleado | null
   embargosExistentes: EmbargoExistenteOficio[]
+  oficiosExistentes: EmbargoExistenteOficio[]
   montoInput: string
   advertencias: string[]
   revisado: boolean
@@ -90,12 +100,52 @@ function embargoDuplicado(item: OficioItem): EmbargoExistenteOficio | null {
   )
 }
 
-function estadoVisual(item: OficioItem): EstadoVisual {
+interface OficioRepetido {
+  origen: 'sistema' | 'lote'
+  detalle: string
+}
+
+function oficioRepetido(item: OficioItem, items: OficioItem[]): OficioRepetido | null {
+  if (item.datos?.esPedidoInforme) return null
+  const numero = normalizarNumeroOficio(item.datos?.numeroOficio)
+  if (!numero) return null
+
+  const existentes = [...(item.oficiosExistentes ?? []), ...item.embargosExistentes]
+  const sistema = existentes.find(
+    (embargo) => normalizarNumeroOficio(embargo.numeroOficio) === numero,
+  )
+  if (sistema) {
+    const quien = sistema.agente ? ` para ${sistema.agente}` : ''
+    return {
+      origen: 'sistema',
+      detalle: `Ya existe un embargo con el N° de oficio ${item.datos?.numeroOficio}${quien} (exp. ${sistema.expediente || 's/n'}, estado ${getEstadoConfig(sistema.estado).label}).`,
+    }
+  }
+
+  const enLote = items.find(
+    (otro) =>
+      otro.id !== item.id &&
+      !otro.datos?.esPedidoInforme &&
+      normalizarNumeroOficio(otro.datos?.numeroOficio) === numero,
+  )
+  if (enLote) {
+    return {
+      origen: 'lote',
+      detalle: `Otro PDF de esta carga (${enLote.nombre}) tiene el mismo N° de oficio.`,
+    }
+  }
+
+  return null
+}
+
+function estadoVisual(item: OficioItem, items: OficioItem[]): EstadoVisual {
   if (item.estado === 'analizando') return 'analizando'
   if (item.estado === 'error') return 'error'
   if (item.estado === 'creando') return 'creando'
   if (item.estado === 'creado') return 'creado'
+  if (item.datos?.esPedidoInforme) return 'informe'
   if (embargoDuplicado(item)) return 'duplicado'
+  if (oficioRepetido(item, items)) return 'oficio-repetido'
   if (camposFaltantes(item.datos, item.agente).length > 0) return 'incompleto'
   return item.revisado ? 'revisado' : 'pendiente'
 }
@@ -104,6 +154,8 @@ function etiquetaEstado(estado: EstadoVisual): string {
   if (estado === 'analizando') return 'Analizando'
   if (estado === 'incompleto') return 'Incompleto'
   if (estado === 'duplicado') return 'Ya cargado'
+  if (estado === 'oficio-repetido') return 'Oficio repetido'
+  if (estado === 'informe') return 'Pedido de informe'
   if (estado === 'pendiente') return 'Revisar'
   if (estado === 'revisado') return 'Correcto para subir'
   if (estado === 'creando') return 'Creando embargo'
@@ -124,6 +176,12 @@ function EstadoIcono({ estado }: { estado: EstadoVisual }) {
   if (estado === 'duplicado') {
     return <AlertCircle className="h-3 w-3 text-slate-500" />
   }
+  if (estado === 'oficio-repetido') {
+    return <AlertCircle className="h-3 w-3 text-fuchsia-600" />
+  }
+  if (estado === 'informe') {
+    return <FileText className="h-3 w-3 text-violet-600" />
+  }
   return <FileText className="h-3 w-3 text-amber-600" />
 }
 
@@ -132,6 +190,8 @@ function tonoEstado(estado: EstadoVisual): string {
   if (estado === 'creado' || estado === 'revisado') return 'border-emerald-300 bg-emerald-50 text-emerald-700'
   if (estado === 'incompleto' || estado === 'error') return 'border-rose-300 bg-rose-50 text-rose-700'
   if (estado === 'duplicado') return 'border-slate-300 bg-slate-100 text-slate-600'
+  if (estado === 'oficio-repetido') return 'border-fuchsia-300 bg-fuchsia-50 text-fuchsia-700'
+  if (estado === 'informe') return 'border-violet-300 bg-violet-50 text-violet-700'
   return 'border-amber-300 bg-amber-50 text-amber-700'
 }
 
@@ -140,7 +200,49 @@ function badgeEstado(estado: EstadoVisual): string {
   if (estado === 'creado' || estado === 'revisado') return 'border-emerald-200 bg-emerald-50 text-emerald-700'
   if (estado === 'incompleto' || estado === 'error') return 'border-rose-200 bg-rose-50 text-rose-700'
   if (estado === 'duplicado') return 'border-slate-200 bg-slate-100 text-slate-600'
+  if (estado === 'oficio-repetido') return 'border-fuchsia-200 bg-fuchsia-50 text-fuchsia-700'
+  if (estado === 'informe') return 'border-violet-200 bg-violet-50 text-violet-700'
   return 'border-amber-200 bg-amber-50 text-amber-700'
+}
+
+function ResumenEmbargosAgente({ embargos }: { embargos: EmbargoExistenteOficio[] }) {
+  if (embargos.length === 0) {
+    return <p className="mt-2 text-[11px] text-violet-800">El agente no tiene embargos cargados.</p>
+  }
+  const conteo = new Map<string, number>()
+  for (const embargo of embargos) {
+    conteo.set(embargo.estado, (conteo.get(embargo.estado) ?? 0) + 1)
+  }
+  return (
+    <div className="mt-2 space-y-1.5">
+      <div className="flex flex-wrap gap-1.5">
+        {[...conteo.entries()].map(([estado, cantidad]) => {
+          const config = getEstadoConfig(estado)
+          return (
+            <span
+              key={estado}
+              className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${config.badgeClass}`}
+            >
+              {config.label}: {cantidad}
+            </span>
+          )
+        })}
+      </div>
+      <ul className="space-y-0.5 text-[10px] text-violet-900">
+        {embargos.map((embargo) => (
+          <li key={embargo.id} className="flex justify-between gap-2">
+            <span className="truncate font-mono">
+              {embargo.expediente || 's/n'}
+              {embargo.numeroOficio ? ` · Oficio ${embargo.numeroOficio}` : ''}
+            </span>
+            <span className="flex-shrink-0 font-semibold">
+              {getEstadoConfig(embargo.estado).label}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
 }
 
 interface ImportarOficiosMasivoProps {
@@ -240,6 +342,7 @@ export default function ImportarOficiosMasivo({ onOpenAgent, onImported }: Impor
         actualizar(item.id, {
           agente: null,
           embargosExistentes: [],
+          oficiosExistentes: [],
           agenteError: `No se encontró un agente con DNI ${dni}.`,
         })
         return
@@ -250,6 +353,7 @@ export default function ImportarOficiosMasivo({ onOpenAgent, onImported }: Impor
         embargosExistentes: embargos.map((embargo) => ({
           id: embargo.id,
           expediente: embargo.expediente,
+          numeroOficio: embargo.numeroOficio,
           estado: embargo.estado,
         })),
         agenteError: undefined,
@@ -282,6 +386,7 @@ export default function ImportarOficiosMasivo({ onOpenAgent, onImported }: Impor
         datos: respuesta.datos,
         agente: respuesta.agente ?? null,
         embargosExistentes: respuesta.embargosExistentes ?? [],
+        oficiosExistentes: respuesta.oficiosExistentes ?? [],
         montoInput: moneyToInput(respuesta.datos.monto),
         advertencias: respuesta.advertencias,
         revisado: false,
@@ -323,6 +428,7 @@ export default function ImportarOficiosMasivo({ onOpenAgent, onImported }: Impor
           estado: 'error',
           advertencias: [],
           embargosExistentes: [],
+          oficiosExistentes: [],
           montoInput: '',
           revisado: false,
           error: 'El archivo debe ser un PDF.',
@@ -339,6 +445,7 @@ export default function ImportarOficiosMasivo({ onOpenAgent, onImported }: Impor
           estado: 'error',
           advertencias: [],
           embargosExistentes: [],
+          oficiosExistentes: [],
           montoInput: '',
           revisado: false,
           error: 'El PDF supera el tamaño máximo permitido (200 MB).',
@@ -357,6 +464,7 @@ export default function ImportarOficiosMasivo({ onOpenAgent, onImported }: Impor
         estado: 'analizando',
         advertencias: [],
         embargosExistentes: [],
+        oficiosExistentes: [],
         montoInput: '',
         revisado: false,
       })
@@ -393,20 +501,28 @@ export default function ImportarOficiosMasivo({ onOpenAgent, onImported }: Impor
     if (inputRef.current) inputRef.current.value = ''
   }
 
+  const estadoDe = (item: OficioItem) => estadoVisual(item, items)
+
   const activo = items.find((item) => item.id === activeId) ?? items[0] ?? null
   const indiceActivo = activo ? items.findIndex((item) => item.id === activo.id) : -1
   const duplicadoActivo = activo ? embargoDuplicado(activo) : null
+  const repetidoActivo = activo ? oficioRepetido(activo, items) : null
   const formularioDeshabilitado = activo
     ? activo.estado === 'creado' || activo.estado === 'creando' || creandoTodos
     : false
-  const revisadosListos = items.filter((item) => estadoVisual(item) === 'revisado')
+  const revisadosListos = items.filter((item) => {
+    const estado = estadoDe(item)
+    return estado === 'revisado' || (estado === 'oficio-repetido' && item.revisado)
+  })
   const creados = items.filter((item) => item.estado === 'creado').length
-  const duplicados = items.filter((item) => estadoVisual(item) === 'duplicado').length
+  const duplicados = items.filter((item) => estadoDe(item) === 'duplicado').length
+  const repetidos = items.filter((item) => estadoDe(item) === 'oficio-repetido').length
+  const informes = items.filter((item) => estadoDe(item) === 'informe').length
   const incompletos = items.filter((item) => {
-    const estado = estadoVisual(item)
+    const estado = estadoDe(item)
     return estado === 'incompleto' || estado === 'error'
   }).length
-  const pendientes = items.filter((item) => estadoVisual(item) === 'pendiente').length
+  const pendientes = items.filter((item) => estadoDe(item) === 'pendiente').length
   const analizando = items.filter((item) => item.estado === 'analizando').length
   const progresoPorcentaje = progreso
     ? Math.min(100, Math.round((progreso.hechos / Math.max(progreso.total, 1)) * 100))
@@ -414,7 +530,15 @@ export default function ImportarOficiosMasivo({ onOpenAgent, onImported }: Impor
   const progresoCompletado = progreso ? progreso.hechos >= progreso.total : false
 
   const crearCaso = async (item: OficioItem): Promise<boolean> => {
-    if (!item.datos || !item.agente || !item.revisado || embargoDuplicado(item)) return false
+    if (
+      !item.datos ||
+      !item.agente ||
+      !item.revisado ||
+      item.datos.esPedidoInforme ||
+      embargoDuplicado(item)
+    ) {
+      return false
+    }
 
     actualizar(item.id, { estado: 'creando', error: undefined })
     try {
@@ -504,7 +628,14 @@ export default function ImportarOficiosMasivo({ onOpenAgent, onImported }: Impor
 
 
   const cambiarRevisado = (item: OficioItem, revisado: boolean) => {
-    if (revisado && (camposFaltantes(item.datos, item.agente).length > 0 || embargoDuplicado(item))) return
+    if (
+      revisado &&
+      (item.datos?.esPedidoInforme ||
+        camposFaltantes(item.datos, item.agente).length > 0 ||
+        embargoDuplicado(item))
+    ) {
+      return
+    }
     actualizar(item.id, { revisado })
   }
 
@@ -518,8 +649,10 @@ export default function ImportarOficiosMasivo({ onOpenAgent, onImported }: Impor
           <div className="min-w-0">
             <h3 className="text-sm font-bold text-slate-800">Carga masiva de oficios judiciales</h3>
             <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500">
-              Subí varios PDF a la vez. Cada oficio queda en una pestaña con el PDF y los datos detectados. Revisá y
-              corregí la información; marcá en verde los que estén correctos y crealos con el botón de crear todos.
+              Subí varios PDF a la vez. Cada oficio queda en una pestaña con el PDF y los datos detectados. En
+              violeta se marcan los pedidos de informe (no se cargan como embargo) y en fucsia los oficios con
+              número repetido. Revisá y corregí la información; marcá en verde los que estén correctos y crealos con
+              el botón de crear todos.
             </p>
           </div>
         </div>
@@ -612,7 +745,7 @@ export default function ImportarOficiosMasivo({ onOpenAgent, onImported }: Impor
                   </span>
                 )}
                 <span className="rounded-full bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-700">
-                  {revisadosListos.length} en verde
+                  {revisadosListos.length} listo(s) para subir
                 </span>
                 {creados > 0 && (
                   <span className="rounded-full bg-emerald-100 px-2.5 py-1 font-semibold text-emerald-800">
@@ -622,6 +755,16 @@ export default function ImportarOficiosMasivo({ onOpenAgent, onImported }: Impor
                 {incompletos > 0 && (
                   <span className="rounded-full bg-rose-50 px-2.5 py-1 font-semibold text-rose-700">
                     {incompletos} en rojo
+                  </span>
+                )}
+                {repetidos > 0 && (
+                  <span className="rounded-full bg-fuchsia-50 px-2.5 py-1 font-semibold text-fuchsia-700">
+                    {repetidos} con oficio repetido
+                  </span>
+                )}
+                {informes > 0 && (
+                  <span className="rounded-full bg-violet-50 px-2.5 py-1 font-semibold text-violet-700">
+                    {informes} pedido(s) de informe
                   </span>
                 )}
               </div>
@@ -707,7 +850,7 @@ export default function ImportarOficiosMasivo({ onOpenAgent, onImported }: Impor
 
               <div className="flex flex-1 gap-1 overflow-x-auto pb-1">
                 {items.map((item, indice) => {
-                  const visual = estadoVisual(item)
+                  const visual = estadoDe(item)
                   const activoItem = item.id === activo?.id
                   return (
                     <button
@@ -750,16 +893,16 @@ export default function ImportarOficiosMasivo({ onOpenAgent, onImported }: Impor
                     <div className="min-w-0">
                       <p className="truncate text-xs font-bold text-slate-800">{activo.nombre}</p>
                       <p className="text-[9px] text-slate-400">
-                        {formatBytes(activo.tamano)} · {etiquetaEstado(estadoVisual(activo))}
+                        {formatBytes(activo.tamano)} · {etiquetaEstado(estadoDe(activo))}
                       </p>
                     </div>
                     <span
                       className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide ${badgeEstado(
-                        estadoVisual(activo),
+                        estadoDe(activo),
                       )}`}
                     >
-                      <EstadoIcono estado={estadoVisual(activo)} />
-                      {etiquetaEstado(estadoVisual(activo))}
+                      <EstadoIcono estado={estadoDe(activo)} />
+                      {etiquetaEstado(estadoDe(activo))}
                     </span>
                   </div>
                   <div className="flex items-center gap-2">
@@ -880,10 +1023,31 @@ export default function ImportarOficiosMasivo({ onOpenAgent, onImported }: Impor
                               label="Cuenta N°"
                               value={activo.datos.cuenta}
                               onChange={(value) =>
-                                editarDatos(activo.id, { cuenta: value.replace(/\D/g, '').slice(0, 8) })
+                                editarDatos(activo.id, { cuenta: formatearCuentaInput(value) })
                               }
+                              placeholder="000000/0"
                               maxLength={8}
-                              hint="Hasta 8 dígitos."
+                              hint="Formato 000000/0."
+                              disabled={formularioDeshabilitado}
+                            />
+                            <TextField
+                              label="CBU"
+                              value={activo.datos.cbu}
+                              onChange={(value) =>
+                                editarDatos(activo.id, { cbu: value.replace(/\D/g, '').slice(0, 22) })
+                              }
+                              placeholder="22 dígitos"
+                              maxLength={22}
+                              hint="CBU de 22 dígitos."
+                              className="sm:col-span-2"
+                              disabled={formularioDeshabilitado}
+                            />
+                            <TextField
+                              label="N° de oficio"
+                              value={activo.datos.numeroOficio}
+                              onChange={(value) => editarDatos(activo.id, { numeroOficio: value })}
+                              maxLength={50}
+                              hint="Referencia del oficio."
                               disabled={formularioDeshabilitado}
                             />
                             <TextField
@@ -1004,7 +1168,43 @@ export default function ImportarOficiosMasivo({ onOpenAgent, onImported }: Impor
                           </div>
                         )}
 
-                        {duplicadoActivo ? (
+                        {repetidoActivo && !activo.datos.esPedidoInforme && (
+                          <div className="rounded-lg border border-fuchsia-200 bg-fuchsia-50 p-3">
+                            <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-fuchsia-700">
+                              <AlertCircle className="h-3 w-3" />
+                              N° de oficio repetido
+                            </p>
+                            <p className="mt-1 text-[11px] leading-relaxed text-fuchsia-900">
+                              {repetidoActivo.detalle} Podés quitar este PDF o, si es un oficio nuevo, revisarlo y
+                              crearlo igual.
+                            </p>
+                          </div>
+                        )}
+
+                        {activo.datos.esPedidoInforme ? (
+                          <div className="rounded-lg border border-violet-200 bg-violet-50 p-3">
+                            <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-violet-700">
+                              <FileText className="h-3 w-3" />
+                              Pedido de informe
+                            </p>
+                            <p className="mt-1 text-[11px] leading-relaxed text-violet-900">
+                              Este PDF fue detectado como pedido de informe, no como un oficio de embargo. No se
+                              crea un embargo desde esta pestaña; revisá los datos y quitala si ya fue respondido.
+                            </p>
+                            {activo.agente ? (
+                              <div className="mt-2 rounded-md border border-violet-200 bg-white/70 p-2">
+                                <p className="text-[10px] font-bold uppercase tracking-wide text-violet-700">
+                                  Embargos del agente ({activo.embargosExistentes.length})
+                                </p>
+                                <ResumenEmbargosAgente embargos={activo.embargosExistentes} />
+                              </div>
+                            ) : (
+                              <p className="mt-2 text-[10px] text-violet-800">
+                                Buscá el agente por DNI para ver el estado de sus embargos.
+                              </p>
+                            )}
+                          </div>
+                        ) : duplicadoActivo ? (
                           <div className="rounded-lg border border-slate-300 bg-slate-100 p-3">
                             <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-slate-700">
                               <AlertCircle className="h-3 w-3" />
@@ -1062,6 +1262,7 @@ export default function ImportarOficiosMasivo({ onOpenAgent, onImported }: Impor
                           {activo.revisado &&
                             activo.agente &&
                             !duplicadoActivo &&
+                            !activo.datos.esPedidoInforme &&
                             activo.estado !== 'creado' && (
                               <button
                                 type="button"

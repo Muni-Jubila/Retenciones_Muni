@@ -234,6 +234,10 @@ model EMBARGO {
   NRO_EXPEDIENTE_RETENCIONES     Int?
   FECHA_EXPEDIENTE               DateTime?                      @db.Date
   CUENTA                         String?                        @db.NVarChar(100)
+  /// CBU informado en el oficio (22 dígitos).
+  CBU                            String?                        @db.NVarChar(30)
+  /// N° de oficio judicial (referencia del oficio, distinto del expediente SAC).
+  NRO_OFICIO                     String?                        @db.NVarChar(50)
   SUCURSAL                       String?                        @db.NVarChar(50)
   JUEZ                           String?                        @db.NVarChar(255)
   INSTANCIA                      String?                        @db.NVarChar(50)
@@ -261,6 +265,7 @@ model EMBARGO {
 
   @@index([ID_AGENTE, BIT_BORRADO], map: "idx_embargo_id_agente")
   @@index([EXPEDIENTE], map: "idx_embargo_expediente")
+  @@index([NRO_OFICIO], map: "idx_embargo_nro_oficio")
   @@index([ID_ESTADO_RETENCION, BIT_BORRADO], map: "idx_embargo_estado")
   @@map("RETENCIONES_EMBARGO")
 }

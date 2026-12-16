@@ -1336,6 +1336,8 @@ export default function FichaAgente({ initialAgenteId, initialEmbargoId, onIniti
                   <DetailItem emphasized label="Expediente Retenciones N°" value={<span className="font-mono">{selected.expedienteRetenciones}</span>} />
                   <DetailItem emphasized label="Fecha expediente" value={selected.fechaExpediente} />
                   <DetailItem emphasized label="Cuenta N°" value={<span className="font-mono">{selected.cuenta}</span>} />
+                  <DetailItem emphasized label="CBU" value={<span className="font-mono">{selected.cbu}</span>} />
+                  <DetailItem emphasized label="N° de oficio" value={selected.numeroOficio} />
                   <DetailItem emphasized label="Sucursal" value={selected.sucursal} />
                   <DetailItem emphasized label="Juzgado" value={selected.juez} />
                   <DetailItem emphasized label="Juez" value={selected.secretaria} />

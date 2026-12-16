@@ -9,6 +9,8 @@ import { requireAuthenticatedSession } from '@/lib/auth-session'
 import { buscarEmpleados } from '@/app/actions/empleados'
 import { prisma } from '@/lib/prisma'
 import { eliminarCarga, leerCarga } from '@/lib/carga-archivos'
+import { composeFullName } from '@/lib/empleados'
+import { normalizarNumeroOficio } from '@/lib/embargos'
 import { parseOficio, normalizarDni, type DatosOficio } from '@/lib/oficio-parser'
 import type { Empleado } from '@/lib/empleados'
 import { logServerError } from '@/lib/safe-error'
@@ -27,6 +29,9 @@ export interface EmbargoExistenteOficio {
   id: number
   expediente: string
   estado: string
+  numeroOficio?: string
+  dni?: string
+  agente?: string
 }
 
 export interface AnalizarOficioResult {
@@ -36,6 +41,8 @@ export interface AnalizarOficioResult {
   agente?: Empleado | null
   /** Embargos ya cargados del agente, para avisar si el expediente se repite. */
   embargosExistentes?: EmbargoExistenteOficio[]
+  /** Embargos de cualquier agente que ya tengan el mismo N° de oficio. */
+  oficiosExistentes?: EmbargoExistenteOficio[]
   advertencias: string[]
 }
 
@@ -109,12 +116,14 @@ async function analizarContenido(
         select: {
           ID_EMBARGO: true,
           EXPEDIENTE: true,
+          NRO_OFICIO: true,
           ESTADO_RETENCION: { select: { NOMBRE: true } },
         },
       })
       embargosExistentes = embargos.map((embargo) => ({
         id: embargo.ID_EMBARGO,
         expediente: embargo.EXPEDIENTE ?? '',
+        numeroOficio: embargo.NRO_OFICIO ?? '',
         estado: embargo.ESTADO_RETENCION.NOMBRE,
       }))
     } catch (error) {
@@ -123,7 +132,49 @@ async function analizarContenido(
     }
   }
 
-  return { ok: true, datos, agente, embargosExistentes, advertencias }
+  let oficiosExistentes: EmbargoExistenteOficio[] = []
+  if (datos.numeroOficio) {
+    try {
+      const candidatos = await prisma.eMBARGO.findMany({
+        where: { BIT_BORRADO: false, NRO_OFICIO: { not: null } },
+        select: {
+          ID_EMBARGO: true,
+          EXPEDIENTE: true,
+          NRO_OFICIO: true,
+          ESTADO_RETENCION: { select: { NOMBRE: true } },
+          DATOS_PERSONALES_AGENTE_JUBILA: {
+            select: {
+              DNI_AGENTE: true,
+              APELLIDO_AGENTE: true,
+              SEGUNDO_APELLIDO_AGENTE: true,
+              NOMBRE_AGENTE: true,
+              SEGUNDO_NOMBRE_AGENTE: true,
+            },
+          },
+        },
+      })
+      const objetivo = normalizarNumeroOficio(datos.numeroOficio)
+      oficiosExistentes = candidatos
+        .filter((embargo) => normalizarNumeroOficio(embargo.NRO_OFICIO) === objetivo)
+        .map((embargo) => ({
+          id: embargo.ID_EMBARGO,
+          expediente: embargo.EXPEDIENTE ?? '',
+          numeroOficio: embargo.NRO_OFICIO ?? '',
+          estado: embargo.ESTADO_RETENCION.NOMBRE,
+          dni: embargo.DATOS_PERSONALES_AGENTE_JUBILA.DNI_AGENTE ?? '',
+          agente: composeFullName({
+            apellido: embargo.DATOS_PERSONALES_AGENTE_JUBILA.APELLIDO_AGENTE,
+            segundoApellido: embargo.DATOS_PERSONALES_AGENTE_JUBILA.SEGUNDO_APELLIDO_AGENTE,
+            nombre: embargo.DATOS_PERSONALES_AGENTE_JUBILA.NOMBRE_AGENTE,
+            segundoNombre: embargo.DATOS_PERSONALES_AGENTE_JUBILA.SEGUNDO_NOMBRE_AGENTE,
+          }),
+        }))
+    } catch (error) {
+      logServerError('[analizarOficioJudicial] Error al consultar oficios repetidos:', error)
+    }
+  }
+
+  return { ok: true, datos, agente, embargosExistentes, oficiosExistentes, advertencias }
 }
 
 export async function analizarOficioJudicial(input: AnalizarOficioInput): Promise<AnalizarOficioResult> {

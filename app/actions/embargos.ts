@@ -10,6 +10,7 @@ import { getDateValidationError } from '@/lib/format-utils'
 import { fechaBuenosAires, rangoDiaBuenosAires, rangoPeriodoBuenosAires } from '@/lib/timezone'
 import { conAuditoria, establecerMotivoAuditoria } from '@/lib/auditoria'
 import { resolverEmbargoParaRetencion } from '@/lib/embargo-retencion'
+import { normalizarCuenta } from '@/lib/cuenta'
 import {
   ESTADOS_EMBARGO,
   formatExpedienteRetenciones,
@@ -145,7 +146,9 @@ function mapEmbargo(fila: EmbargoDb): Embargo {
     expediente: fila.EXPEDIENTE ?? '',
     expedienteRetenciones: formatExpedienteRetenciones(fila.NRO_EXPEDIENTE_RETENCIONES),
     fechaExpediente: dbDateToStr(fila.FECHA_EXPEDIENTE),
-    cuenta: fila.CUENTA ?? '',
+    cuenta: normalizarCuenta(fila.CUENTA ?? ''),
+    cbu: fila.CBU ?? '',
+    numeroOficio: fila.NRO_OFICIO ?? '',
     sucursal: fila.SUCURSAL ?? '',
     juez: fila.JUEZ ?? '',
     instancia: fila.INSTANCIA ?? '',
@@ -188,8 +191,14 @@ function validarEmbargo(input: EmbargoInput): { error?: string; field?: string }
       field: 'expediente',
     }
   }
-  if (input.cuenta.trim() && !/^\d{1,8}$/.test(input.cuenta.trim())) {
-    return { error: 'La Cuenta N° debe contener solo números, con un máximo de 8 dígitos.', field: 'cuenta' }
+  if (input.cuenta.trim() && !/^\d{6}\/\d$/.test(normalizarCuenta(input.cuenta))) {
+    return { error: 'La Cuenta N° debe tener el formato 000000/0 (8 caracteres).', field: 'cuenta' }
+  }
+  if (input.cbu.trim() && !/^\d{22}$/.test(input.cbu.replace(/\D/g, ''))) {
+    return { error: 'El CBU debe contener 22 dígitos.', field: 'cbu' }
+  }
+  if (input.numeroOficio.trim().length > 50) {
+    return { error: 'El N° de oficio supera los 50 caracteres.', field: 'numeroOficio' }
   }
   if (input.expedienteRetenciones.trim() && parseExpedienteRetenciones(input.expedienteRetenciones) === null) {
     return { error: 'El Expediente Retenciones N° debe tener el formato 000.000/00 (máximo 8 dígitos).', field: 'expedienteRetenciones' }
@@ -220,7 +229,9 @@ function buildEmbargoData(input: EmbargoInput) {
     AUTOS: input.autos.trim() || null,
     EXPEDIENTE: input.expediente.trim() || null,
     FECHA_EXPEDIENTE: input.fechaExpediente.trim() ? parseDate(input.fechaExpediente) : null,
-    CUENTA: input.cuenta.trim() || null,
+    CUENTA: normalizarCuenta(input.cuenta) || null,
+    CBU: input.cbu.replace(/\D/g, '') || null,
+    NRO_OFICIO: input.numeroOficio.trim() || null,
     SUCURSAL: input.sucursal.trim() || null,
     JUEZ: input.juez.trim() || null,
     INSTANCIA: input.instancia.trim() || null,
@@ -1945,6 +1956,8 @@ interface BackupEmbargo {
   expedienteRetenciones: string
   fechaExpediente: string
   cuenta: string
+  cbu?: string
+  numeroOficio?: string
   sucursal: string
   juez: string
   instancia: string
@@ -1989,6 +2002,8 @@ export async function exportarBackup(): Promise<{ ok: boolean; error?: string; c
           expedienteRetenciones: embargo.expedienteRetenciones,
           fechaExpediente: embargo.fechaExpediente,
           cuenta: embargo.cuenta,
+          cbu: embargo.cbu,
+          numeroOficio: embargo.numeroOficio,
           sucursal: embargo.sucursal,
           juez: embargo.juez,
           instancia: embargo.instancia,
@@ -2109,7 +2124,9 @@ export const restaurarBackup = conAuditoria(async (payload: string): Promise<Res
         AUTOS: raw.autos?.trim() || null,
         EXPEDIENTE: raw.expediente?.trim() || null,
         FECHA_EXPEDIENTE: raw.fechaExpediente ? parseDate(raw.fechaExpediente) : null,
-        CUENTA: raw.cuenta?.trim() || null,
+        CUENTA: normalizarCuenta(raw.cuenta) || null,
+        CBU: raw.cbu?.replace(/\D/g, '') || null,
+        NRO_OFICIO: raw.numeroOficio?.trim() || null,
         SUCURSAL: raw.sucursal?.trim() || null,
         JUEZ: raw.juez?.trim() || null,
         INSTANCIA: raw.instancia?.trim() || null,
