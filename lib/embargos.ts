@@ -132,12 +132,9 @@ export interface Embargo {
   juez: string
   instancia: string
   nomenclatura: string
-  tipoProceso: string
   secretaria: string
   deuda: number
   importeMensual: number
-  porcentaje: number
-  marcaEspecial: string
   observaciones: string
   fechaAlta: string
   fechaBaja: string
@@ -193,12 +190,9 @@ export interface EmbargoInput {
   juez: string
   instancia: string
   nomenclatura: string
-  tipoProceso: string
   secretaria: string
   deuda: string
   importeMensual: string
-  porcentaje: string
-  marcaEspecial: string
   observaciones: string
 }
 

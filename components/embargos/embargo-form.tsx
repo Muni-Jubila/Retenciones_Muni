@@ -48,12 +48,9 @@ function fromEmbargo(
     juez: initial?.juez ?? '',
     instancia: initial?.instancia ?? '',
     nomenclatura: initial?.nomenclatura ?? '',
-    tipoProceso: initial?.tipoProceso ?? '',
     secretaria: initial?.secretaria ?? '',
     deuda: initial?.deuda ? moneyToInput(initial.deuda) : '',
     importeMensual: initial?.importeMensual ? moneyToInput(initial.importeMensual) : '',
-    porcentaje: initial?.porcentaje ? moneyToInput(initial.porcentaje) : '',
-    marcaEspecial: initial?.marcaEspecial ?? '',
     observaciones: initial?.observaciones ?? '',
     idAgente: agente.id,
   }
@@ -157,10 +154,6 @@ export default function EmbargoForm({
     if (deuda < 0) next.deuda = 'La deuda no puede ser negativa.'
     const importe = parseMoneyInput(form.importeMensual)
     if (importe < 0) next.importeMensual = 'El importe mensual no puede ser negativo.'
-    const porcentaje = parseMoneyInput(form.porcentaje)
-    if (form.porcentaje.trim() && (porcentaje < 0 || porcentaje > 100)) {
-      next.porcentaje = 'El porcentaje debe estar entre 0 y 100.'
-    }
     return next
   }
 

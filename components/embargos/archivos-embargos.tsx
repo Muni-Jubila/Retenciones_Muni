@@ -257,7 +257,7 @@ export default function ArchivosEmbargos() {
             <div>
               <h3 className="text-sm font-bold text-slate-800">Verificar integridad</h3>
               <p className="mt-0.5 text-[11px] text-slate-500">
-                Detecta saldos inconsistentes, saldos negativos y embargos activos sin retenciones.
+                Detecta saldos inconsistentes, saldos negativos, embargos activos sin retenciones, BAJA con saldo distinto de 0 y CANCELADO con saldo 0 o negativo.
               </p>
             </div>
           </div>

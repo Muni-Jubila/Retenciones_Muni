@@ -153,12 +153,9 @@ function mapEmbargo(fila: EmbargoDb): Embargo {
     juez: fila.JUEZ ?? '',
     instancia: fila.INSTANCIA ?? '',
     nomenclatura: fila.NOMENCLATURA ?? '',
-    tipoProceso: fila.TIPO_PROCESO ?? '',
     secretaria: fila.SECRETARIA ?? '',
     deuda,
     importeMensual: Number(fila.IMPORTE_MENSUAL),
-    porcentaje: Number(fila.PORCENTAJE ?? 0),
-    marcaEspecial: fila.MARCA_ESPECIAL ?? '',
     observaciones: fila.OBSERVACIONES ?? '',
     fechaAlta: fechaBuenosAires(fila.FECHA_ALTA),
     fechaBaja: fechaBuenosAires(fila.FECHA_BAJA),
@@ -216,10 +213,6 @@ function validarEmbargo(input: EmbargoInput): { error?: string; field?: string }
   if (deuda < 0) return { error: 'La deuda no puede ser negativa.', field: 'deuda' }
   const importe = parseMoneyInput(input.importeMensual)
   if (importe < 0) return { error: 'El importe mensual no puede ser negativo.', field: 'importeMensual' }
-  const porcentaje = parseMoneyInput(input.porcentaje)
-  if (porcentaje < 0 || porcentaje > 100) {
-    return { error: 'El porcentaje debe estar entre 0 y 100.', field: 'porcentaje' }
-  }
 
   return {}
 }
@@ -236,12 +229,9 @@ function buildEmbargoData(input: EmbargoInput) {
     JUEZ: input.juez.trim() || null,
     INSTANCIA: input.instancia.trim() || null,
     NOMENCLATURA: input.nomenclatura.trim() || null,
-    TIPO_PROCESO: input.tipoProceso.trim() || null,
     SECRETARIA: input.secretaria.trim() || null,
     DEUDA: decimal(parseMoneyInput(input.deuda)),
     IMPORTE_MENSUAL: decimal(parseMoneyInput(input.importeMensual)),
-    PORCENTAJE: input.porcentaje.trim() ? decimal(parseMoneyInput(input.porcentaje)) : null,
-    MARCA_ESPECIAL: input.marcaEspecial.trim() || null,
     OBSERVACIONES: input.observaciones.trim() || null,
   }
 }
@@ -1288,95 +1278,6 @@ export const actualizarEsperas = conAuditoria(async (): Promise<ActualizacionMas
   }
 })
 
-export interface ImputacionResult {
-  ok: boolean
-  error?: string
-  periodo?: string
-  creadas: number
-  omitidas: number
-  importeTotal: number
-}
-
-export const imputarPeriodo = conAuditoria(async (periodo: string): Promise<ImputacionResult> => {
-  try {
-    const session = await requireAuthenticatedSession()
-    const per = periodo.trim()
-    if (!validarPeriodo(per)) return { ok: false, error: 'Período inválido (usar aaaa-mm).', creadas: 0, omitidas: 0, importeTotal: 0 }
-
-    // Un registro por agente: si tiene activo se imputa ahí; si no, se activa
-    // el embargo más antiguo en espera y se le carga la retención.
-    const filas = await prisma.eMBARGO.findMany({
-      where: {
-        BIT_BORRADO: false,
-        ESTADO_RETENCION: { NOMBRE: { in: ['ACTIVO', 'ESPERA'] } },
-      },
-      select: { ID_AGENTE: true },
-      distinct: ['ID_AGENTE'],
-    })
-    const agentes = filas.map((fila) => fila.ID_AGENTE)
-
-    let creadas = 0
-    let omitidas = 0
-    let importeTotal = 0
-
-    for (const idAgente of agentes) {
-      const embargo = await resolverEmbargoParaRetencion(idAgente, session.userId)
-      if (!embargo) {
-        omitidas += 1
-        continue
-      }
-
-      const yaExiste = embargo.retenciones.some((item) => item.PERIODO === per)
-      const saldo = roundMoney(
-        embargo.retenciones.reduce(
-          (acc, item) => acc - montoRetenido(item) + Number(item.DEVOLUCION),
-          embargo.deuda,
-        ),
-      )
-      if (yaExiste || saldo <= 0) {
-        omitidas += 1
-        continue
-      }
-
-      const base =
-        embargo.importeMensual > 0
-          ? embargo.importeMensual
-          : embargo.porcentaje > 0
-            ? (saldo * embargo.porcentaje) / 100
-            : saldo
-      const retencion = roundMoney(Math.min(base, saldo))
-      if (retencion <= 0) {
-        omitidas += 1
-        continue
-      }
-
-      await prisma.rETENCION_EMBARGO.create({
-        data: {
-          ID_EMBARGO: embargo.idEmbargo,
-          PERIODO: per,
-          RETENCION_MENSUAL: decimal(retencion),
-          SALDO: decimal(roundMoney(saldo - retencion)),
-          USUARIO_CREACION: session.userId,
-        },
-      })
-      await recalcularSaldos(embargo.idEmbargo)
-      creadas += 1
-      importeTotal = roundMoney(importeTotal + retencion)
-    }
-
-    return { ok: true, periodo: per, creadas, omitidas, importeTotal }
-  } catch (error) {
-    logServerError('[imputarPeriodo] Error:', error)
-    return {
-      ok: false,
-      error: 'No se pudo imputar el período.',
-      creadas: 0,
-      omitidas: 0,
-      importeTotal: 0,
-    }
-  }
-})
-
 export async function generarResumen(periodo: string): Promise<{ ok: boolean; error?: string; filas: ResumenRetencion[] }> {
   try {
     await requireAuthenticatedSession()
@@ -1971,12 +1872,9 @@ interface BackupEmbargo {
   juez: string
   instancia: string
   nomenclatura: string
-  tipoProceso: string
   secretaria: string
   deuda: number
   importeMensual: number
-  porcentaje: number
-  marcaEspecial: string
   observaciones: string
   fechaAlta: string
   retenciones: BackupRetencion[]
@@ -2017,12 +1915,9 @@ export async function exportarBackup(): Promise<{ ok: boolean; error?: string; c
           juez: embargo.juez,
           instancia: embargo.instancia,
           nomenclatura: embargo.nomenclatura,
-          tipoProceso: embargo.tipoProceso,
           secretaria: embargo.secretaria,
           deuda: embargo.deuda,
           importeMensual: embargo.importeMensual,
-          porcentaje: embargo.porcentaje,
-          marcaEspecial: embargo.marcaEspecial,
           observaciones: embargo.observaciones,
           fechaAlta: embargo.fechaAlta,
           retenciones: [...fila.RETENCION_EMBARGO]
@@ -2140,12 +2035,9 @@ export const restaurarBackup = conAuditoria(async (payload: string): Promise<Res
         JUEZ: raw.juez?.trim() || null,
         INSTANCIA: raw.instancia?.trim() || null,
         NOMENCLATURA: raw.nomenclatura?.trim() || null,
-        TIPO_PROCESO: raw.tipoProceso?.trim() || null,
         SECRETARIA: raw.secretaria?.trim() || null,
         DEUDA: decimal(Number(raw.deuda) || 0),
         IMPORTE_MENSUAL: decimal(Number(raw.importeMensual) || 0),
-        PORCENTAJE: raw.porcentaje ? decimal(Number(raw.porcentaje)) : null,
-        MARCA_ESPECIAL: raw.marcaEspecial?.trim() || null,
         OBSERVACIONES: raw.observaciones?.trim() || null,
       }
 
@@ -2253,6 +2145,24 @@ export async function verificarIntegridad(): Promise<{
           agente: embargo.agente,
           expediente: embargo.expediente,
           detalle: 'Embargo activo sin retenciones imputadas.',
+        })
+      }
+      if (embargo.estado === 'BAJA' && embargo.saldoActual !== 0) {
+        inconsistencias.push({
+          idEmbargo: embargo.id,
+          dni: embargo.dni,
+          agente: embargo.agente,
+          expediente: embargo.expediente,
+          detalle: `Embargo en BAJA con saldo distinto de 0 (${embargo.saldoActual.toFixed(2)}).`,
+        })
+      }
+      if (embargo.estado === 'CANCELADO' && embargo.saldoActual <= 0) {
+        inconsistencias.push({
+          idEmbargo: embargo.id,
+          dni: embargo.dni,
+          agente: embargo.agente,
+          expediente: embargo.expediente,
+          detalle: `Embargo CANCELADO con saldo ${embargo.saldoActual.toFixed(2)} (debería ser mayor a 0).`,
         })
       }
     }
