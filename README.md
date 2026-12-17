@@ -14,11 +14,11 @@ Nuevo módulo con cuatro pestañas internas, sin saltos de página:
   - Buscador de agentes por DNI, apellido o nombre.
   - Datos del agente y resumen de embargos (activos, en espera, deuda, retenido y saldo).
   - Lista de embargos con la marca legacy **E / A / N / B / C** (espera, activo, no imputación, baja, cancelado).
-  - Alta y modificación del embargo completo en la misma pantalla: autos, expediente, fecha, cuenta, juez, instancia, nomenclatura, tipo, secretaría judicial, deuda, retención mensual, porcentaje, marca especial, estado y observaciones.
+  - Alta y modificación del embargo completo en la misma pantalla: autos, expediente, fecha, cuenta, juez, instancia, nomenclatura, secretaría judicial, deuda, retención mensual, estado y observaciones.
   - Detalle mensual de retenciones con **Retención Sueldo**, **Retención Refrigerio**, retención total y saldo.
   - Alta, modificación y eliminación de retenciones con carga manual de importes y recálculo automático de saldos.
   - Cambio rápido de estado con captura del motivo de baja/cancelación (alimenta la consulta “Bajas x Ren./Dec.”) e impresión de la ficha.
-  - **Circuito de estados:** todo embargo nuevo queda en ESPERA. Pasa a ACTIVO cuando se carga una retención: si el agente ya tiene un activo, la retención se imputa ahí; si no, se activa el embargo más antiguo en ESPERA. La planilla de liquidación y “Imputar período” aplican la misma regla.
+  - **Circuito de estados:** todo embargo nuevo queda en ESPERA. Pasa a ACTIVO cuando se carga una retención: si el agente ya tiene un activo, la retención se imputa ahí; si no, se activa el embargo más antiguo en ESPERA. La planilla de liquidación aplica la misma regla.
 
 - **Consultas**
   - Todas, por agente, por programa, por expediente, cancelaciones, devoluciones, no imputaciones, altas, bajas cobrando, bajas por renuncia/decreto, activos sin retención y primer mes de retención.
@@ -33,7 +33,6 @@ Nuevo módulo con cuatro pestañas internas, sin saltos de página:
 - **Informes**
   - Saldos en curso por mes: embargos vigentes, deuda, retenido y saldo al cierre de cada mes, con detalle por embargo y descarga CSV.
   - Actualizar esperas y saldos.
-  - Imputar sueldo / refrigerio por período.
   - Emisión de resumen con previsualización y descarga CSV.
   - Generación de archivo de liquidación (reemplazo del “disquete”).
   - Archivo de agentes activos con retención.

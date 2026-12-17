@@ -32,14 +32,10 @@ export interface DatosOficio {
   juez: string
   /** Nombre del juez detectado en el cierre/firma del oficio (vacío si no se detectó). */
   juezNombre: string
-  /** Porcentaje de retención indicado en el oficio (0 si no se detectó). */
-  porcentaje: number
   /** Fecha del oficio / expediente en formato dd/mm/aaaa. */
   fechaExpediente: string
   /** N° de oficio (sólo referencia; no es el expediente). */
   numeroOficio: string
-  /** Tipo de proceso detectado en la carátula (referencia). */
-  tipoProceso: string
   /** true si el PDF es un pedido de informe y no un oficio de embargo. */
   esPedidoInforme: boolean
   /** Datos que no se pudieron detectar y requieren revisión manual. */
@@ -571,11 +567,6 @@ function extractUltimoFirmante(rawText: string): string {
   return ''
 }
 
-function extractPorcentaje(text: string): number {
-  const match = text.match(/(\d{1,2})\s*%/i)
-  return match ? Number(match[1]) : 0
-}
-
 function extractFecha(text: string): string {
   let match = text.match(/C[OÓ]RDOBA\s*,\s*(\d{1,2})[/-](\d{1,2})[/-](\d{4})/i)
   if (match) {
@@ -611,12 +602,6 @@ function extractOficio(text: string, fileName: string): string {
   return fileName.match(/(\d{6,15})/)?.[1] ?? ''
 }
 
-function extractTipoProceso(autos: string): string {
-  if (!autos) return ''
-  const parts = autos.split(/\s+-\s+/)
-  return parts.length >= 3 ? parts.slice(2).join(' - ') : ''
-}
-
 function extractNombreOficio(text: string): string {
   const match = text.match(
     /(?:Sra?\.?|demandad[oa]|emplead[oa]|percibe|haberes)[^.]{0,120}?([A-ZÁÉÍÓÚÑ][A-Za-zÁÉÍÓÚÑáéíóúñ'’.,-]+(?:\s+[A-ZÁÉÍÓÚÑ][A-Za-zÁÉÍÓÚÑáéíóúñ'’.,-]+){1,4})\s*,?\s*(?:D\s*\.?\s*N\s*\.?\s*I\s*\.?)/,
@@ -642,10 +627,8 @@ export function parseOficio(rawText: string, fileName = ''): DatosOficio {
   const sucursal = extractSucursal(flat)
   const juez = extractTribunal(flat)
   const juezNombre = extractJuezNombre(text) || extractUltimoFirmante(text)
-  const porcentaje = extractPorcentaje(flat)
   const fechaExpediente = extractFecha(flat)
   const numeroOficio = extractOficio(flat, fileName)
-  const tipoProceso = extractTipoProceso(autos)
   const nombreOficio = extractNombreOficio(flat)
   const esPedidoInforme = esPedidoDeInforme(flat, fileName, monto)
 
@@ -671,10 +654,8 @@ export function parseOficio(rawText: string, fileName = ''): DatosOficio {
     sucursal,
     juez,
     juezNombre,
-    porcentaje,
     fechaExpediente,
     numeroOficio,
-    tipoProceso,
     esPedidoInforme,
     advertencias,
   }

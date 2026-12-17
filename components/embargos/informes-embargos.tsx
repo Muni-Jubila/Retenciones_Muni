@@ -2,7 +2,6 @@
 
 import { useState } from 'react'
 import {
-  CalendarCheck2,
   CalendarSync,
   Database,
   Download,
@@ -12,20 +11,16 @@ import {
   Loader2,
   RefreshCw,
   Users,
-  Wallet,
 } from 'lucide-react'
 import {
   actualizarEsperas,
   exportarActivos,
   exportarDisquete,
   generarResumen,
-  imputarPeriodo,
   type ActualizacionMasivaResult,
-  type ImputacionResult,
 } from '@/app/actions/embargos'
 import {
   downloadTextFile,
-  formatMoney,
   periodoActual,
   periodoLabel,
   toCsv,
@@ -44,7 +39,6 @@ export default function InformesEmbargos() {
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [esperas, setEsperas] = useState<ActualizacionMasivaResult | null>(null)
-  const [imputacion, setImputacion] = useState<ImputacionResult | null>(null)
   const [resumen, setResumen] = useState<ResumenRetencion[] | null>(null)
 
   const runEsperas = async () => {
@@ -62,26 +56,6 @@ export default function InformesEmbargos() {
       )
     } catch {
       setError('No se pudieron actualizar las esperas. Verifique la conexión.')
-    } finally {
-      setRunning(null)
-    }
-  }
-
-  const runImputar = async () => {
-    setRunning('imputar')
-    setImputacion(null)
-    try {
-      const resultado = await imputarPeriodo(periodo)
-      if (!resultado.ok) {
-        setError(resultado.error ?? 'No se pudo imputar el período.')
-        return
-      }
-      setImputacion(resultado)
-      setNotice(
-        `Imputación de ${periodoLabel(resultado.periodo ?? periodo)}: ${resultado.creadas} retenciones creadas por ${formatMoney(resultado.importeTotal)}. ${resultado.omitidas} embargos omitidos.`,
-      )
-    } catch {
-      setError('No se pudo imputar el período. Verifique la conexión.')
     } finally {
       setRunning(null)
     }
@@ -181,8 +155,8 @@ export default function InformesEmbargos() {
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <h2 className="text-sm font-bold text-slate-800">Informes y liquidación</h2>
         <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
-          Actualización de esperas, imputación mensual, emisión de resumen, reporte de saldos en curso y generación
-          de archivos de liquidación. Todas las acciones se ejecutan sin salir de esta pantalla.
+          Actualización de esperas, emisión de resumen, reporte de saldos en curso y generación de archivos de
+          liquidación. Todas las acciones se ejecutan sin salir de esta pantalla.
         </p>
       </div>
 
@@ -213,32 +187,6 @@ export default function InformesEmbargos() {
               <div className="rounded-lg bg-slate-50 p-2"><p className="text-lg font-bold text-slate-800">{esperas.procesados}</p><p className="text-[9px] uppercase text-slate-400">Revisados</p></div>
               <div className="rounded-lg bg-emerald-50 p-2"><p className="text-lg font-bold text-emerald-700">{esperas.ajustados}</p><p className="text-[9px] uppercase text-emerald-600">Ajustados</p></div>
               <div className="rounded-lg bg-slate-100 p-2"><p className="text-lg font-bold text-slate-600">{esperas.cancelados}</p><p className="text-[9px] uppercase text-slate-500">Bajas</p></div>
-            </div>
-          )}
-        </ActionCard>
-
-        {/* Imputar */}
-        <ActionCard
-          icon={<CalendarCheck2 className="h-4 w-4" />}
-          title="Imputar sueldo / refrigerio"
-          description="Genera la retención del período por agente: si tiene un activo se imputa ahí; si no, activa el más antiguo en espera. Usa el importe mensual configurado (o el porcentaje/saldo) y omite los que ya tienen ese mes."
-          tone="emerald"
-        >
-          <PeriodPicker value={periodo} onChange={setPeriodo} />
-          <button
-            type="button"
-            onClick={() => void runImputar()}
-            disabled={running !== null || !periodo}
-            className="flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-60"
-          >
-            {running === 'imputar' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wallet className="h-4 w-4" />}
-            Imputar período
-          </button>
-          {imputacion && (
-            <div className="flex flex-wrap gap-2 text-[11px]">
-              <span className="rounded-full bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-700">{imputacion.creadas} retenciones</span>
-              <span className="rounded-full bg-slate-100 px-2.5 py-1 font-semibold text-slate-600">{imputacion.omitidas} omitidas</span>
-              <span className="rounded-full bg-blue-50 px-2.5 py-1 font-semibold text-blue-700">{formatMoney(imputacion.importeTotal)}</span>
             </div>
           )}
         </ActionCard>

@@ -242,15 +242,12 @@ model EMBARGO {
   JUEZ                           String?                        @db.NVarChar(255)
   INSTANCIA                      String?                        @db.NVarChar(50)
   NOMENCLATURA                   String?                        @db.NVarChar(255)
-  TIPO_PROCESO                   String?                        @db.NVarChar(20)
   SECRETARIA                     String?                        @db.NVarChar(100)
   DEUDA                          Decimal                        @default(0) @db.Decimal(14, 2)
   SALDO_ACTUAL                   Decimal                        @default(0) @db.Decimal(14, 2)
   /// Total devuelto al agente por este embargo (acumulado de las devoluciones mensuales).
   DEVOLUCION                     Decimal                        @default(0) @db.Decimal(14, 2)
   IMPORTE_MENSUAL                Decimal                        @default(0) @db.Decimal(14, 2)
-  PORCENTAJE                     Decimal?                       @db.Decimal(5, 2)
-  MARCA_ESPECIAL                 String?                        @db.NVarChar(10)
   OBSERVACIONES                  String?                        @db.NVarChar(1000)
   FECHA_ALTA                     DateTime                       @default(now())
   FECHA_BAJA                     DateTime?

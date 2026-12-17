@@ -43,12 +43,9 @@ export function oficioToEmbargoInput(datos: DatosOficio, idAgente: number): Emba
     juez: '',
     instancia: '',
     nomenclatura: '',
-    tipoProceso: '',
     secretaria: '',
     deuda: '',
     importeMensual: '',
-    porcentaje: '',
-    marcaEspecial: '',
     observaciones: '',
     ...oficioToPrefill(datos),
   }

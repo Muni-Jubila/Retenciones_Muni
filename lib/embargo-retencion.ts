@@ -25,7 +25,6 @@ export interface CandidatoRetencion {
 export interface ObjetivoRetencion extends CandidatoRetencion {
   activado: boolean
   importeMensual: number
-  porcentaje: number
   retenciones: RetencionDb[]
 }
 
@@ -105,7 +104,6 @@ export async function resolverEmbargoParaRetencion(
       ...activo,
       activado: false,
       importeMensual: Number(activo.fila.IMPORTE_MENSUAL),
-      porcentaje: Number(activo.fila.PORCENTAJE ?? 0),
       retenciones: activo.fila.RETENCION_EMBARGO,
     }
   }
@@ -147,7 +145,6 @@ export async function resolverEmbargoParaRetencion(
       ...candidato,
       activado: true,
       importeMensual: Number(candidato.fila.IMPORTE_MENSUAL),
-      porcentaje: Number(candidato.fila.PORCENTAJE ?? 0),
       retenciones: candidato.fila.RETENCION_EMBARGO,
     }
   }

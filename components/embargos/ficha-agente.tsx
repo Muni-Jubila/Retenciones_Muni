@@ -1436,7 +1436,7 @@ export default function FichaAgente({ initialAgenteId, initialEmbargoId, onIniti
                       <p className="text-xs font-semibold text-slate-600">Todavía no hay retenciones registradas.</p>
                       <p className="mt-1 text-[10px] text-slate-400">
                         {selected.estado === 'ACTIVO'
-                          ? 'Agregá el primer mes o usá “Actualizar → Imputar sueldo/refrigerio” para generarlas en lote.'
+                          ? 'Agregá el primer mes o cargá la retención desde la planilla de liquidación.'
                           : 'Las retenciones se cargan únicamente cuando el embargo está activo.'}
                       </p>
                     </div>
