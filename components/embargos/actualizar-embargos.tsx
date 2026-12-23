@@ -48,7 +48,11 @@ export default function ActualizarEmbargos({
         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       )
       setLiquidacionVisma(resultado)
-      setNotice(`Interfaz VISMA de ${periodoLabel(periodoLiquidacion)} generada con ${resultado.filas ?? 0} embargo(s).`)
+      setNotice(
+        `Interfaz VISMA de ${periodoLabel(periodoLiquidacion)} generada con ${resultado.filas ?? 0} embargo(s)${
+          resultado.sinCbu ? ` (${resultado.sinCbu} sin CBU)` : ''
+        }.`,
+      )
     } catch {
       setVismaError('No se pudo generar la interfaz de VISMA. Verificá la conexión.')
     } finally {
@@ -76,14 +80,14 @@ export default function ActualizarEmbargos({
       <ActionCard
         icon={<FileSpreadsheet className="h-4 w-4" />}
         title="Interfaz VISMA · Embargos"
-        description="Genera el Excel que se envía a VISMA para liquidar los sueldos: una fila por legajo con el saldo pendiente actual, calculado con todas las retenciones ya registradas. Si el agente no tiene embargo activo, se incluye su embargo en espera más antiguo con saldo pendiente. El mes a liquidar solo define la fecha (día 1) y el nombre del archivo."
+        description="Genera el Excel de Pago de Haberes para VISMA con las columnas CUIL del titular, CBU/CVU y monto a descontar. Muestra el saldo pendiente actual, calculado con todas las retenciones registradas. Si el agente no tiene embargo activo, incluye su embargo en espera más antiguo con saldo pendiente. Los embargos sin CBU se incluyen con la celda vacía. El mes a liquidar define el nombre del archivo."
         tone="emerald"
       >
         <PeriodPicker
           value={periodoLiquidacion}
           onChange={setPeriodoLiquidacion}
           label="Mes a liquidar"
-          hint="Define la fecha del archivo (día 1) y su nombre. El saldo es siempre el actual."
+          hint="Define el nombre del archivo. El saldo es siempre el actual."
         />
         <button
           type="button"
@@ -107,6 +111,11 @@ export default function ActualizarEmbargos({
             {Boolean(liquidacionVisma.omitidos) && (
               <span className="rounded-full bg-slate-100 px-2.5 py-1 font-semibold text-slate-600">
                 {liquidacionVisma.omitidos} omitidos
+              </span>
+            )}
+            {Boolean(liquidacionVisma.sinCbu) && (
+              <span className="rounded-full bg-amber-50 px-2.5 py-1 font-semibold text-amber-700">
+                {liquidacionVisma.sinCbu} sin CBU
               </span>
             )}
             <span className="truncate rounded-full bg-slate-100 px-2.5 py-1 font-semibold text-slate-600" title={liquidacionVisma.nombre}>

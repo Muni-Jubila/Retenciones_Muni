@@ -18,7 +18,7 @@ Nuevo módulo con cuatro pestañas internas, sin saltos de página:
   - Detalle mensual de retenciones con **Retención Sueldo**, **Retención Refrigerio**, retención total y saldo.
   - Alta, modificación y eliminación de retenciones con carga manual de importes y recálculo automático de saldos.
   - Cambio rápido de estado con captura del motivo de baja/cancelación (alimenta la consulta “Bajas x Ren./Dec.”) e impresión de la ficha.
-  - **Circuito de estados:** todo embargo nuevo queda en ESPERA. Pasa a ACTIVO cuando se carga una retención: si el agente ya tiene un activo, la retención se imputa ahí; si no, se activa el embargo más antiguo en ESPERA. La planilla de liquidación aplica la misma regla.
+  - **Circuito de estados:** un embargo nuevo se crea ACTIVO si el agente no tiene ningún otro activo; si ya tiene uno, queda en ESPERA. La carga manual y la carga masiva aplican la misma regla. Cuando se carga una retención, si el agente tiene un activo se imputa ahí; si no, se activa el embargo más antiguo en ESPERA. La planilla de liquidación aplica la misma regla.
 
 - **Consultas**
   - Todas, por agente, por programa, por expediente, cancelaciones, devoluciones, no imputaciones, altas, bajas cobrando, bajas por renuncia/decreto, activos sin retención y primer mes de retención.

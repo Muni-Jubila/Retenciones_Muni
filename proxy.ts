@@ -8,6 +8,8 @@ import type { NextRequest } from 'next/server'
 export function proxy(request: NextRequest) {
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64')
   const isDev = process.env.NODE_ENV === 'development'
+  const forwardedProto = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase()
+  const isHttps = forwardedProto === 'https' || request.nextUrl.protocol === 'https:'
 
   const csp = [
     "default-src 'self'",
@@ -23,7 +25,7 @@ export function proxy(request: NextRequest) {
     "worker-src 'self' blob:",
     "child-src blob:",
     "frame-src 'self' blob:",
-    ...(isDev ? [] : ['upgrade-insecure-requests']),
+    ...(isDev || !isHttps ? [] : ['upgrade-insecure-requests']),
   ].join('; ')
 
   const requestHeaders = new Headers(request.headers)
@@ -34,6 +36,9 @@ export function proxy(request: NextRequest) {
     request: { headers: requestHeaders },
   })
   response.headers.set('Content-Security-Policy', csp)
+  if (isHttps) {
+    response.headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
+  }
 
   return response
 }

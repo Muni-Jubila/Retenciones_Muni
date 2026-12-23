@@ -79,7 +79,7 @@ export default function Sidebar({ activeSection, onSectionChange, role }: Sideba
 
       {/* Footer */}
       <div className="px-4 pb-4 pt-2 border-t border-[#1e3a8a]">
-        <p className="text-[10px] text-blue-500 text-center">v0.1.0 · RRHH Retenciones</p>
+        <p className="text-[10px] text-blue-500 text-center">Retenciones V1.1.0</p>
       </div>
     </aside>
   )

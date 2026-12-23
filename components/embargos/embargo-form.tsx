@@ -196,7 +196,7 @@ export default function EmbargoForm({
             </a>
           )}
           <span className="rounded-full border border-white/20 bg-white/10 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide">
-            Estado: {initial ? ESTADOS_EMBARGO.find((item) => item.value === form.estado)?.label ?? '—' : 'Espera'}
+            Estado: {initial ? ESTADOS_EMBARGO.find((item) => item.value === form.estado)?.label ?? '—' : 'Automático'}
           </span>
         </div>
       </div>
@@ -387,10 +387,10 @@ export default function EmbargoForm({
               <div className="flex flex-col gap-1">
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Estado</span>
                 <div className="rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-sm font-semibold text-[#1e3a8a]">
-                  Se crea en espera
+                  Se asigna automáticamente
                 </div>
                 <span className="text-[10px] text-slate-400">
-                  Pasa a activo cuando se carga una retención sobre el embargo más antiguo en espera.
+                  Se crea activo si el agente no tiene otro embargo activo; si ya tiene uno, queda en espera.
                 </span>
               </div>
             )}

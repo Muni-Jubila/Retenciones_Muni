@@ -450,9 +450,17 @@ export const crearEmbargo = conAuditoria(async (input: EmbargoInput): Promise<Em
       }
     }
 
-    // Todo embargo nuevo arranca en ESPERA. Pasa a ACTIVO cuando se carga una
-    // retención (ver resolverEmbargoParaRetencion).
-    const estadoNuevo: EstadoEmbargo = 'ESPERA'
+    // Si el agente no tiene ningún embargo activo, el nuevo se crea ACTIVO.
+    // Si ya tiene uno, se crea en ESPERA.
+    const tieneActivo = await prisma.eMBARGO.findFirst({
+      where: {
+        ID_AGENTE: input.idAgente,
+        BIT_BORRADO: false,
+        ESTADO_RETENCION: { NOMBRE: 'ACTIVO' },
+      },
+      select: { ID_EMBARGO: true },
+    })
+    const estadoNuevo: EstadoEmbargo = tieneActivo ? 'ESPERA' : 'ACTIVO'
     const creado = await prisma.eMBARGO.create({
       data: {
         DATOS_PERSONALES_AGENTE_JUBILA: {
@@ -1681,18 +1689,22 @@ export interface LiquidacionVismaResult {
   nombre?: string
   filas?: number
   omitidos?: number
+  sinCbu?: number
 }
 
 /**
- * Genera el Excel de interfaz para VISMA con el saldo pendiente actual de cada
- * agente: deuda original menos todas las retenciones ya registradas.
+ * Genera el Excel de Pago de Haberes / interfaz VISMA con el saldo pendiente
+ * actual de cada agente: deuda original menos todas las retenciones registradas.
+ *
+ * Columnas: CUIL del titular, CBU/CVU y monto a descontar. Si un agente no
+ * tiene CBU cargado, la celda se exporta vacía.
  *
  * Si el agente tiene embargos ACTIVO, se incluyen esos. Si no tiene ninguno
  * activo, se incluye su embargo en ESPERA más antiguo con saldo pendiente, que
  * es el mismo que se activará cuando se cargue la retención.
  *
- * El saldo siempre es el de hoy; el mes recibido solo define la fecha del
- * archivo (día 1 del mes a liquidar) y su nombre.
+ * El saldo siempre es el de hoy; el mes recibido solo define el nombre del
+ * archivo.
  */
 export async function exportarLiquidacionVisma(periodoLiquidacion?: string): Promise<LiquidacionVismaResult> {
   try {
@@ -1700,12 +1712,10 @@ export async function exportarLiquidacionVisma(periodoLiquidacion?: string): Pro
     const per = (periodoLiquidacion ?? periodoSiguiente(periodoActual())).trim()
     if (!validarPeriodo(per)) return { ok: false, error: 'Mes a liquidar inválido (usar aaaa-mm).' }
     const [year, month] = per.split('-')
-    const fecha = `01/${month}/${year}`
     // Las retenciones de meses posteriores al actual pueden estar precargadas
     // desde el borrador; no se descuentan porque todavía no se aplicaron.
     const periodoHoy = periodoActual()
 
-    const filas: FilaLiquidacionVisma[] = []
     let omitidos = 0
 
     const embargos = await prisma.eMBARGO.findMany({
@@ -1716,7 +1726,7 @@ export async function exportarLiquidacionVisma(periodoLiquidacion?: string): Pro
       include: {
         ESTADO_RETENCION: { select: { NOMBRE: true } },
         DATOS_PERSONALES_AGENTE_JUBILA: {
-          select: { DNI_AGENTE: true },
+          select: { DNI_AGENTE: true, CUIL: true },
         },
         RETENCION_EMBARGO: {
           where: { PERIODO: { lte: periodoHoy } },
@@ -1760,34 +1770,30 @@ export async function exportarLiquidacionVisma(periodoLiquidacion?: string): Pro
       if (espera) seleccionados.push(espera)
     }
 
+    // Una fila por agente: si hubiera más de un embargo activo, se suma el saldo.
+    const porAgenteFilas = new Map<number, FilaLiquidacionVisma>()
     for (const embargo of seleccionados) {
-      const legajo = (embargo.DATOS_PERSONALES_AGENTE_JUBILA.DNI_AGENTE ?? '').replace(/\D/g, '')
       const saldo = saldoDe(embargo)
-      if (!legajo || saldo <= 0) {
+      if (saldo <= 0) {
         omitidos += 1
         continue
       }
-      filas.push({
-        legajo,
-        monto: saldo,
-        fecha,
-      })
-    }
-
-    // Una fila por legajo: si hubiera más de un embargo activo, se suma el saldo.
-    const porLegajo = new Map<string, FilaLiquidacionVisma>()
-    for (const fila of filas) {
-      const existente = porLegajo.get(fila.legajo)
+      const cuil = (embargo.DATOS_PERSONALES_AGENTE_JUBILA.CUIL ?? '').replace(/\D/g, '').slice(0, 11)
+      const cbu = (embargo.CBU ?? '').replace(/\D/g, '').slice(0, 22)
+      const existente = porAgenteFilas.get(embargo.ID_AGENTE)
       if (!existente) {
-        porLegajo.set(fila.legajo, { ...fila })
-        continue
+        porAgenteFilas.set(embargo.ID_AGENTE, { cuil, cbu, monto: saldo })
+      } else {
+        existente.monto = roundMoney(existente.monto + saldo)
+        if (!existente.cuil && cuil) existente.cuil = cuil
+        if (!existente.cbu && cbu) existente.cbu = cbu
       }
-      existente.monto = roundMoney(existente.monto + fila.monto)
     }
 
-    const filasFinales = [...porLegajo.values()].sort((a, b) =>
-      a.legajo.localeCompare(b.legajo, 'es', { numeric: true }),
+    const filasFinales = [...porAgenteFilas.values()].sort((a, b) =>
+      (a.cuil || a.cbu).localeCompare(b.cuil || b.cbu, 'es', { numeric: true }),
     )
+    const sinCbu = filasFinales.filter((fila) => !fila.cbu).length
 
     if (filasFinales.length === 0) {
       return {
@@ -1807,6 +1813,7 @@ export async function exportarLiquidacionVisma(periodoLiquidacion?: string): Pro
       nombre,
       filas: filasFinales.length,
       omitidos,
+      sinCbu,
     }
   } catch (error) {
     logServerError('[exportarLiquidacionVisma] Error:', error)
